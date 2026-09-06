@@ -1,4 +1,17 @@
 import { User } from "../models/User.js";
+import { getAllLanguages, normalizeLanguage } from "../config/languages.js";
+
+export async function getLanguages(req, res) {
+  try {
+    const languages = getAllLanguages();
+    res.json({
+      success: true,
+      languages,
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: "Error fetching languages" });
+  }
+}
 
 export async function getListeningLanguage(req, res) {
   try {
@@ -6,9 +19,12 @@ export async function getListeningLanguage(req, res) {
       res.status(401).json({ success: false, message: "Unauthorized" });
       return;
     }
+    const langObj = normalizeLanguage(req.user.listeningLanguage);
     res.json({
       success: true,
-      listeningLanguage: req.user.listeningLanguage || "Telugu",
+      listeningLanguage: langObj.name,
+      languageCode: langObj.code,
+      language: langObj,
     });
   } catch (error) {
     res.status(500).json({ success: false, message: "Error fetching listening language" });
@@ -28,15 +44,19 @@ export async function updateListeningLanguage(req, res) {
       return;
     }
 
+    const langObj = normalizeLanguage(listeningLanguage);
+
     const updatedUser = await User.findByIdAndUpdate(
       req.user._id,
-      { listeningLanguage },
+      { listeningLanguage: langObj.name },
       { new: true }
     );
 
     res.json({
       success: true,
-      listeningLanguage: updatedUser?.listeningLanguage,
+      listeningLanguage: updatedUser?.listeningLanguage || langObj.name,
+      languageCode: langObj.code,
+      language: langObj,
       message: "Listening language preference updated successfully.",
     });
   } catch (error) {

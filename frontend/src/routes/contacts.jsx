@@ -31,21 +31,9 @@ export const Route = createFileRoute("/contacts")({
   component: ContactsPage,
 });
 
-const LANGUAGE_OPTIONS = [
-  "English",
-  "Telugu",
-  "Hindi",
-  "Tamil",
-  "Kannada",
-  "Malayalam",
-  "Bengali",
-  "Marathi",
-  "German",
-  "French",
-  "Spanish",
-  "Japanese",
-  "Arabic",
-];
+import { LANGUAGES } from "../config/languages";
+
+const LANGUAGE_OPTIONS = LANGUAGES.map((l) => l.name);
 
 const API_BASE_URL = "http://localhost:5000/api";
 

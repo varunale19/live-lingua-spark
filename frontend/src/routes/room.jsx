@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { io } from "socket.io-client";
 import { useAuth } from "../context/AuthContext";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/room")({
   head: () => ({
@@ -28,17 +29,7 @@ export const Route = createFileRoute("/room")({
   component: LiveMeetingRoom,
 });
 
-const supportedLanguages = [
-  { name: "Telugu", flag: "🇮🇳" },
-  { name: "English", flag: "🇬BW" },
-  { name: "German", flag: "🇩🇪" },
-  { name: "French", flag: "🇫🇷" },
-  { name: "Spanish", flag: "🇪🇸" },
-  { name: "Hindi", flag: "🇮🇳" },
-  { name: "Tamil", flag: "🇮🇳" },
-  { name: "Kannada", flag: "🇮🇳" },
-  { name: "Japanese", flag: "🇯🇵" },
-];
+import { LANGUAGES, normalizeLanguage } from "../config/languages";
 
 function LiveMeetingRoom() {
   const { user } = useAuth();
@@ -56,6 +47,7 @@ function LiveMeetingRoom() {
   const [roomInfo, setRoomInfo] = useState(null);
   const [role, setRole] = useState("PARTICIPANT"); // "HOST" or "PARTICIPANT"
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const currentSocketIdRef = useRef(null); // Track current user's socket ID using ref
 
   // Pipeline Status State Machine
   const [aiStatus, setAiStatus] = useState({
@@ -64,12 +56,16 @@ function LiveMeetingRoom() {
   });
 
   const [translatedLogs, setTranslatedLogs] = useState([]);
+  
+  // Track processed messageIds to prevent duplicates being displayed
+  const processedMessagesRef = useRef(new Set());
 
   const localVideoRef = useRef(null);
   const mediaStreamRef = useRef(null);
   const mediaRecorderRef = useRef(null);
   const socketRef = useRef(null);
   const audioContextRef = useRef(null);
+  const currentAudioRef = useRef(null); // Track current audio for cleanup
 
   // Step 0: Fetch Scoped Room Info & Role Permissions from Backend
   useEffect(() => {
@@ -90,11 +86,13 @@ function LiveMeetingRoom() {
 
     async function startMeetingOnJoin() {
       try {
+        const savedCredentials = sessionStorage.getItem(`lingualive-meeting-${roomId}`);
+        const password = savedCredentials ? JSON.parse(savedCredentials).password : undefined;
         await fetch("http://localhost:5000/api/meetings/join", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
-          body: JSON.stringify({ meetingId: roomId, listeningLanguage }),
+          body: JSON.stringify({ meetingId: roomId, password, listeningLanguage }),
         });
       } catch (e) {
         console.error("Error starting meeting on room join:", e);
@@ -177,26 +175,77 @@ function LiveMeetingRoom() {
     return () => {
       if (mediaStreamRef.current) {
         mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+        mediaStreamRef.current = null;
+      }
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = null;
+      }
+      if (mediaRecorderRef.current) {
+        if (mediaRecorderRef.current.state !== 'inactive') {
+          try {
+            mediaRecorderRef.current.stop();
+          } catch (e) {
+            console.error("Error stopping media recorder:", e);
+          }
+        }
+        mediaRecorderRef.current = null;
+      }
+      if (audioContextRef.current) {
+        try {
+          audioContextRef.current.close();
+        } catch (e) {
+          console.error("Error closing audio context:", e);
+        }
+        audioContextRef.current = null;
       }
     };
   }, []);
 
   // Step 2: Setup Socket.IO Connection & Signal Handlers
   useEffect(() => {
-    const s = io("http://localhost:5000", { credentials: true });
+    // Get token from cookies for Socket.IO authentication
+    const getTokenFromCookie = () => {
+      const cookies = document.cookie.split(';');
+      for (let cookie of cookies) {
+        const [name, value] = cookie.trim().split('=');
+        if (name === 'token') return value;
+      }
+      return null;
+    };
+
+    const token = getTokenFromCookie();
+    const savedCredentials = sessionStorage.getItem(`lingualive-meeting-${roomId}`);
+    const password = savedCredentials ? JSON.parse(savedCredentials).password : undefined;
+    
+    const s = io("http://localhost:5000", { 
+      credentials: true,
+      auth: { token } // Send token for Socket.IO authentication
+    });
     socketRef.current = s;
     setSocket(s);
 
     console.log("[Socket] 🔗 Connecting to backend...");
 
     s.on("connect", () => {
-      console.log("[Socket] ✅ Connected to server. Emitting join-room...");
+      console.log("[Socket] ✅ Connected to server. Socket ID:", s.id);
+      currentSocketIdRef.current = s.id; // Store current socket ID for validation
       s.emit("join-room", {
         roomId,
         userId: user?.id || socketRef.current?.id || "usr_guest",
         userName: user?.name || "Participant",
         listeningLanguage,
+        password,
       });
+    });
+
+    s.on("connect_error", (error) => {
+      console.error("[Socket] Connection error:", error);
+      setAiStatus({ status: "ERROR", message: "⚠️ Connection failed. Please refresh." });
+    });
+
+    s.on("disconnect", (reason) => {
+      console.log("[Socket] Disconnected:", reason);
+      setAiStatus({ status: "ERROR", message: "⚠️ Disconnected from server." });
     });
 
     s.on("room-participants-updated", (list) => {
@@ -209,11 +258,52 @@ function LiveMeetingRoom() {
     });
 
     s.on("translated-speech-delivered", (data) => {
+      // CRITICAL: Prevent duplicate messages by tracking messageId
+      if (processedMessagesRef.current.has(data.messageId)) {
+        console.warn(`[DEDUPLICATE] Ignoring duplicate messageId=${data.messageId}`);
+        return;
+      }
+      
+      // Mark this message as processed
+      processedMessagesRef.current.add(data.messageId);
+      
+      // Keep only last 50 processed message IDs to prevent memory leak
+      if (processedMessagesRef.current.size > 50) {
+        const toDelete = Array.from(processedMessagesRef.current)[0];
+        processedMessagesRef.current.delete(toDelete);
+      }
+
+      console.log(`\n════════════════════════════════════════`);
+      console.log(`[RECEIVED] translated-speech-delivered`);
+      console.log(`  messageId=${data.messageId}`);
+      console.log(`  utteranceId=${data.utteranceId}`);
+      console.log(`  speaker=${data.senderName}`);
+      console.log(`  senderSocketId=${data.senderSocketId}`);
+      console.log(`  mySocketId=${currentSocketIdRef.current}`);
+      console.log(`  original="${data.originalTranscript}"`);
+      console.log(`  target_lang=${data.targetListeningLanguage}`);
+      console.log(`  translated="${data.translatedText}"`);
+      console.log(`  audioSize=${Math.round((data.audioBase64?.length || 0) / 1024)}KB`);
+      console.log(`════════════════════════════════════════\n`);
+
+      // CRITICAL: Validate that this audio is intended for the current user
+      // The backend routes to specific sockets, but we double-check here
+      // Also ensure we're not the speaker (backend should handle this, but safety check)
+      if (data.senderSocketId === currentSocketIdRef.current) {
+        console.warn(`[AUDIO SKIP] ❌ This audio is from the current user (speaker). Skipping playback.`);
+        console.warn(`[AUDIO SKIP] Speaker socketId: ${data.senderSocketId} === My socketId: ${currentSocketIdRef.current}`);
+        return;
+      }
+
+      console.log(`[AUDIO VALIDATION] ✅ Audio is from another participant. Safe to play.`);
+
       console.log("[TTS] Audio generated for:", data.targetListeningLanguage);
       console.log("[TTS] Speaking:", data.translatedText);
 
       const newLog = {
         id: Math.random().toString(36).substring(2, 9),
+        messageId: data.messageId,                  // Add messageId for tracking
+        utteranceId: data.utteranceId,              // Add utteranceId for grouping
         senderName: data.senderName,
         speakerLanguage: data.speakerLanguage || "English",
         originalTranscript: data.originalTranscript,
@@ -228,27 +318,44 @@ function LiveMeetingRoom() {
       // Autoplay translated audio
       if (data.audioBase64) {
         try {
+          // Clean up previous audio if exists
+          if (currentAudioRef.current) {
+            currentAudioRef.current.pause();
+            currentAudioRef.current.currentTime = 0;
+            currentAudioRef.current = null;
+          }
+
           const audioUrl = `data:${data.mimeType || "audio/mp3"};base64,${data.audioBase64}`;
           const audio = new Audio(audioUrl);
           audio.volume = 0.9;
+          currentAudioRef.current = audio;
 
+          console.log(`[AUDIO PLAY] Playing ${Math.round(data.audioBase64.length / 1024)}KB audio for ${data.targetListeningLanguage}`);
           setAiStatus({ status: "PLAYING", message: "🔊 Playing translated audio..." });
 
           audio.play()
             .then(() => {
-              console.log("[TTS] ✅ Audio playback started");
+              console.log("[AUDIO] ✅ Audio playback started");
               setAutoplayBlocked(false);
             })
             .catch((e) => {
-              console.warn("[TTS] ❌ Autoplay blocked by browser policy:", e.message);
+              console.warn("[AUDIO] ❌ Autoplay blocked by browser policy:", e.message);
               setAutoplayBlocked(true);
             });
 
           audio.onended = () => {
+            console.log("[AUDIO] Playback finished, returning to listening mode");
             setAiStatus({ status: "LISTENING", message: "🎤 Listening for speech..." });
+            currentAudioRef.current = null;
+          };
+
+          audio.onerror = (e) => {
+            console.error("[AUDIO] Playback error:", e);
+            currentAudioRef.current = null;
           };
         } catch (err) {
-          console.error("[TTS] Failed to play audio:", err);
+          console.error("[AUDIO] Failed to play audio:", err);
+          currentAudioRef.current = null;
         }
       }
     });
@@ -290,7 +397,10 @@ function LiveMeetingRoom() {
         reader.onloadend = () => {
           const base64Data = reader.result.split(",")[1];
           if (base64Data && base64Data.length > 500) {
-            console.log("[STT] Sending audio chunk...");
+            console.log(`\n[AUDIO CAPTURE] Sending ${Math.round(base64Data.length / 1024)}KB audio chunk`);
+            console.log(`  mimeType=${mimeType}`);
+            console.log(`  size=${event.data.size} bytes`);
+            console.log(`  isMicOn=${isMicOn}`);
             socketRef.current.emit("speech-audio-chunk", {
               roomId,
               audioBase64: base64Data,
@@ -307,7 +417,9 @@ function LiveMeetingRoom() {
           try {
             mediaRecorderRef.current.stop();
             if (isMicOn) mediaRecorderRef.current.start();
-          } catch (err) {}
+          } catch (err) {
+            console.error("[MediaRecorder] Restart error:", err);
+          }
         }
       }, 3000);
     } catch (err) {
@@ -319,7 +431,9 @@ function LiveMeetingRoom() {
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
         try {
           mediaRecorderRef.current.stop();
-        } catch (e) {}
+        } catch (e) {
+          console.error("Error stopping media recorder:", e);
+        }
       }
     };
   }, [socket, isMicOn, roomId]);
@@ -367,12 +481,22 @@ function LiveMeetingRoom() {
   };
 
   const handleTestSpeech = (sampleText) => {
+    // Only allow test speech in development environment
+    if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+      toast.error("Test mode is only available in development environment");
+      return;
+    }
+
     if (socketRef.current) {
-      console.log("[TestSpeech] Emitting prompt:", sampleText);
-      setAiStatus({ status: "PROCESSING", message: "✨ Processing test speech prompt..." });
+      console.log(`\n[TEST BUTTON] ⚠️ USER TRIGGERED TEST SPEECH`);
+      console.log(`[TEST BUTTON] Text: "${sampleText}"`);
+      console.log(`[TEST BUTTON] This bypasses real microphone audio and sends text directly`);
+      console.log(`[TEST BUTTON] ONLY for development testing - not production speech`);
+      setAiStatus({ status: "PROCESSING", message: "🧪 Processing TEST speech prompt (not real audio)..." });
       socketRef.current.emit("speech-audio-chunk", {
         roomId,
-        textPrompt: sampleText,
+        textPrompt: sampleText,  // NOTE: No audioBase64, just text for testing
+        utteranceId: `test_${Date.now()}`, // Mark as test utterance
       });
     }
   };
@@ -429,9 +553,9 @@ function LiveMeetingRoom() {
               onChange={(e) => handleLanguageChange(e.target.value)}
               className="bg-transparent font-bold text-blue-400 focus:outline-none cursor-pointer text-xs"
             >
-              {supportedLanguages.map((lang) => (
-                <option key={lang.name} value={lang.name} className="bg-slate-900 text-white">
-                  {lang.flag} {lang.name}
+              {LANGUAGES.map((lang) => (
+                <option key={lang.code} value={lang.name} className="bg-slate-900 text-white">
+                  {lang.flag} {lang.name} ({lang.nativeName})
                 </option>
               ))}
             </select>
@@ -458,7 +582,7 @@ function LiveMeetingRoom() {
           {/* Participant Video Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1">
             {/* Local User Video */}
-            <div className="relative rounded-3xl bg-slate-900 border border-slate-800/90 overflow-hidden min-h-[260px] flex items-center justify-center group shadow-xl">
+            <div className="relative rounded-3xl bg-slate-900 border border-slate-800/90 overflow-hidden min-h-65 flex items-center justify-center group shadow-xl">
               <video
                 ref={localVideoRef}
                 autoPlay
@@ -504,7 +628,7 @@ function LiveMeetingRoom() {
                 .map((p, idx) => (
                   <div
                     key={idx}
-                    className="relative rounded-3xl bg-slate-900 border border-slate-800/90 overflow-hidden min-h-[260px] flex items-center justify-center shadow-xl"
+                    className="relative rounded-3xl bg-slate-900 border border-slate-800/90 overflow-hidden min-h-65 flex items-center justify-center shadow-xl"
                   >
                     <div className="flex flex-col items-center justify-center space-y-2">
                       <div className="flex h-16 w-16 items-center justify-center rounded-full bg-purple-600/30 text-2xl font-bold text-purple-300 border border-purple-500/30">
@@ -537,7 +661,7 @@ function LiveMeetingRoom() {
           {/* AI Pipeline Status Card */}
           <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-linear-to-br from-blue-600 to-indigo-600 text-white shadow-md">
                 <Sparkles size={18} className="animate-spin-slow" />
               </div>
               <div>
@@ -566,10 +690,10 @@ function LiveMeetingRoom() {
               )}
 
               <button
-                onClick={() => handleTestSpeech("Hello, how are you today?")}
+                onClick={() => handleTestSpeech("This is a test sentence for development purposes only")}
                 className="rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-[11px] font-semibold text-slate-300 hover:bg-slate-700 transition-colors cursor-pointer"
               >
-                Test English Prompt
+                🧪 Test Speech (Dev Only)
               </button>
             </div>
           </div>
@@ -588,7 +712,7 @@ function LiveMeetingRoom() {
           </div>
 
           {/* Transcript Feed Content */}
-          <div className="flex-1 overflow-y-auto space-y-3.5 pr-1 max-h-[460px]">
+          <div className="flex-1 overflow-y-auto space-y-3.5 pr-1 max-h-115">
             {translatedLogs.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-500 space-y-2">
                 <Volume2 size={32} className="text-slate-700" />

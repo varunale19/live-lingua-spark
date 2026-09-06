@@ -1,8 +1,15 @@
 import { Router } from "express";
-import { getListeningLanguage, updateListeningLanguage, updateProfile } from "../controllers/userController.js";
+import {
+  getLanguages,
+  getListeningLanguage,
+  updateListeningLanguage,
+  updateProfile,
+} from "../controllers/userController.js";
 import { authMiddleware } from "../middleware/authMiddleware.js";
 
 const router = Router();
+
+router.get("/languages", getLanguages);
 
 router.use(authMiddleware);
 

@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { User as UserIcon, Lock, Mic, Bell, Volume2, Video, Check } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { DashboardLayout } from "../components/dashboard/DashboardLayout";
+import { LANGUAGES } from "../config/languages";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
@@ -15,18 +16,57 @@ export const Route = createFileRoute("/settings")({
 });
 
 function SettingsPage() {
-  const { user } = useAuth();
+  const { user, updateUser } = useAuth();
   const [activeTab, setActiveTab] = useState("profile");
 
   const [name, setName] = useState(user?.name || "");
   const [email, setEmail] = useState(user?.email || "");
   const [listeningLanguage, setListeningLanguage] = useState(user?.listeningLanguage || "Telugu");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
   const [savedMsg, setSavedMsg] = useState("");
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
-    setSavedMsg("Settings saved successfully.");
-    setTimeout(() => setSavedMsg(""), 3000);
+    try {
+      let response;
+      if (activeTab === "profile") {
+        response = await fetch("http://localhost:5000/api/user/profile", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ name, email }),
+        });
+      } else if (activeTab === "language") {
+        response = await fetch("http://localhost:5000/api/user/listening-language", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ listeningLanguage }),
+        });
+      } else if (activeTab === "account") {
+        response = await fetch("http://localhost:5000/api/auth/change-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ currentPassword, newPassword }),
+        });
+      } else {
+        setSavedMsg("Notification settings are saved for this session.");
+        return;
+      }
+
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || "Unable to save settings.");
+      if (data.user) updateUser(data.user);
+      if (activeTab === "language") updateUser({ listeningLanguage });
+      setCurrentPassword("");
+      setNewPassword("");
+      setSavedMsg(data.message || "Settings saved successfully.");
+      setTimeout(() => setSavedMsg(""), 3000);
+    } catch (error) {
+      setSavedMsg(error.message);
+    }
   };
 
   return (
@@ -109,6 +149,8 @@ function SettingsPage() {
                   <input
                     type="password"
                     placeholder="••••••••"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
                     className="w-full rounded-xl border border-slate-200 bg-white py-2.5 px-3.5 text-sm font-medium focus:border-blue-500 focus:outline-none"
                   />
                 </div>
@@ -117,6 +159,8 @@ function SettingsPage() {
                   <input
                     type="password"
                     placeholder="••••••••"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
                     className="w-full rounded-xl border border-slate-200 bg-white py-2.5 px-3.5 text-sm font-medium focus:border-blue-500 focus:outline-none"
                   />
                 </div>
@@ -193,16 +237,11 @@ function SettingsPage() {
                     onChange={(e) => setListeningLanguage(e.target.value)}
                     className="w-full rounded-xl border border-slate-200 bg-white py-2.5 px-3.5 text-sm font-bold text-slate-900 focus:border-blue-500 focus:outline-none"
                   >
-                    <option value="Telugu">🇮🇳 Telugu (తెలుగు)</option>
-                    <option value="English">🇬🇧 English</option>
-                    <option value="German">🇩🇪 German (Deutsch)</option>
-                    <option value="Hindi">🇮🇳 Hindi (हिन्दी)</option>
-                    <option value="French">🇫🇷 French (Français)</option>
-                    <option value="Spanish">🇪🇸 Spanish (Español)</option>
-                    <option value="Tamil">🇮🇳 Tamil (தமிழ்)</option>
-                    <option value="Kannada">🇮🇳 Kannada (కన్నడ)</option>
-                    <option value="Malayalam">🇮🇳 Malayalam (മലയാളം)</option>
-                    <option value="Japanese">🇯🇵 Japanese (日本語)</option>
+                    {LANGUAGES.map((lang) => (
+                      <option key={lang.code} value={lang.name}>
+                        {lang.flag} {lang.name} ({lang.nativeName})
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
