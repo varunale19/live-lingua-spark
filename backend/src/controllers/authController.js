@@ -1,9 +1,12 @@
 import jwt from "jsonwebtoken";
 import { User } from "../models/User.js";
 
-const JWT_SECRET = process.env.JWT_SECRET || "lingualive_super_secret_jwt_key_2026";
+const JWT_SECRET = process.env.JWT_SECRET;
 
 function generateToken(userId) {
+  if (!JWT_SECRET) {
+    throw new Error("JWT_SECRET environment variable is not configured");
+  }
   return jwt.sign({ userId }, JWT_SECRET, { expiresIn: "7d" });
 }
 
@@ -32,7 +35,9 @@ export async function register(req, res) {
     res.cookie("token", token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
       maxAge: 7 * 24 * 60 * 60 * 1000,
+      path: "/",
     });
 
     res.status(201).json({
@@ -75,7 +80,9 @@ export async function login(req, res) {
     res.cookie("token", token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
       maxAge: 7 * 24 * 60 * 60 * 1000,
+      path: "/",
     });
 
     res.json({
@@ -99,8 +106,10 @@ export async function getMe(req, res) {
     res.status(401).json({ success: false, message: "Unauthorized" });
     return;
   }
+  const token = req.cookies?.token || generateToken(req.user._id.toString());
   res.json({
     success: true,
+    token,
     user: {
       id: req.user._id.toString(),
       name: req.user.name,
@@ -114,6 +123,30 @@ export async function getMe(req, res) {
 export async function logout(req, res) {
   res.clearCookie("token");
   res.json({ success: true, message: "Logged out successfully." });
+}
+
+export async function changePassword(req, res) {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ success: false, message: "Current and new passwords are required." });
+    }
+    if (newPassword.length < 8) {
+      return res.status(400).json({ success: false, message: "New password must be at least 8 characters." });
+    }
+
+    const user = await User.findById(req.user._id).select("+password");
+    if (!user?.password || !(await user.comparePassword(currentPassword))) {
+      return res.status(401).json({ success: false, message: "Current password is incorrect." });
+    }
+
+    user.password = newPassword;
+    await user.save();
+    return res.json({ success: true, message: "Password updated successfully." });
+  } catch (error) {
+    console.error("Password update error:", error);
+    return res.status(500).json({ success: false, message: "Error updating password." });
+  }
 }
 
 export async function forgotPassword(req, res) {

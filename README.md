@@ -130,5 +130,5 @@ AI/
    npm run dev
    ```
 
-   - **Frontend**: Runs on `http://localhost:5173`
+   - **Frontend**: Runs on `http://localhost:8080`
    - **Backend**: Runs on `http://localhost:5000`

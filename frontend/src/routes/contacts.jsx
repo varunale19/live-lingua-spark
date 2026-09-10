@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardLayout } from "../components/dashboard/DashboardLayout";
+import { NotificationBell } from "../components/dashboard/NotificationBell";
+import { useRequireAuth } from "../hooks/useRequireAuth";
 
 export const Route = createFileRoute("/contacts")({
   head: () => ({
@@ -45,6 +47,7 @@ function formatDate(isoStr) {
 }
 
 function ContactsPage() {
+  const { user, loading: authLoading } = useRequireAuth();
   const navigate = useNavigate();
 
   const [contacts, setContacts] = useState([]);
@@ -275,6 +278,7 @@ function ContactsPage() {
         body: JSON.stringify({
           name: `Meeting with ${contact.name}`,
           description: `Multilingual meeting with ${contact.name} (${contact.preferredLanguage})`,
+          participants: [contact.email],
         }),
       });
 
@@ -290,7 +294,7 @@ function ContactsPage() {
           body: JSON.stringify({ lastMeetingAt: new Date().toISOString() }),
         }).catch(() => {});
 
-        toast.success(`Meeting created for ${contact.name}`);
+        toast.success(`Meeting created and invitation sent to ${contact.name}`);
         navigate({ to: "/room", search: { id: meetingId } });
       } else {
         toast.error("Unable to start meeting. Please try again.");
@@ -301,28 +305,39 @@ function ContactsPage() {
     }
   };
 
+  if (authLoading || !user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-sm text-slate-400">
+        Loading…
+      </div>
+    );
+  }
+
   return (
     <DashboardLayout>
       <div className="p-6 md:p-10 space-y-6 max-w-6xl">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-100">
           <div>
             <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 flex items-center gap-3">
               <Users className="text-blue-600" size={32} />
               Contacts
             </h1>
             <p className="mt-1 text-sm text-slate-600">
-              Manage your contacts and starting translated meetings in their preferred language.
+              Manage your contacts and start translated meetings in their preferred language.
             </p>
           </div>
 
-          <button
-            onClick={openAddModal}
-            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-blue-500/20 hover:bg-blue-700 transition-all self-start sm:self-auto cursor-pointer"
-          >
-            <Plus size={16} />
-            Add Contact
-          </button>
+          <div className="flex items-center gap-3 self-end sm:self-auto">
+            <NotificationBell />
+            <button
+              onClick={openAddModal}
+              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-blue-500/20 hover:bg-blue-700 transition-all cursor-pointer"
+            >
+              <Plus size={16} />
+              Add Contact
+            </button>
+          </div>
         </div>
 
         {/* Search Bar */}

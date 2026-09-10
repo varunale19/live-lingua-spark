@@ -1,5 +1,6 @@
 import React from "react";
 import { Volume2 } from "lucide-react";
+import { FlagIcon } from "./FlagIcon";
 
 export const SpeechCard = ({ flag, text, tone = "blue", className = "", delay = "0s" }) => {
   const isBlue = tone === "blue";
@@ -12,8 +13,8 @@ export const SpeechCard = ({ flag, text, tone = "blue", className = "", delay = 
       } ${className}`}
       style={{ animationDelay: delay }}
     >
-      <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-slate-100 text-base shrink-0">
-        {flag}
+      <div className="flex h-7 w-9 items-center justify-center overflow-hidden rounded-lg border border-slate-200 shrink-0">
+        <FlagIcon flag={flag} className="h-full w-full object-cover" />
       </div>
 
       <div className="flex items-center gap-2">

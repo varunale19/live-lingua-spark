@@ -16,7 +16,8 @@ import {
   Play,
 } from "lucide-react";
 import { io } from "socket.io-client";
-import { useAuth } from "../context/AuthContext";
+import { useAuth, getAuthToken } from "../context/AuthContext";
+import { useRequireAuth } from "../hooks/useRequireAuth";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/room")({
@@ -31,8 +32,64 @@ export const Route = createFileRoute("/room")({
 
 import { LANGUAGES, normalizeLanguage } from "../config/languages";
 
+const ICE_SERVERS = {
+  iceServers: [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+    { urls: "stun:stun2.l.google.com:19302" },
+  ],
+};
+
+function RemoteVideoTile({ participant, stream }) {
+  const videoRef = useRef(null);
+
+  useEffect(() => {
+    if (videoRef.current) {
+      if (stream) {
+        videoRef.current.srcObject = stream;
+        videoRef.current.play().catch((e) => console.warn("[WebRTC] Remote video play error:", e));
+      } else {
+        videoRef.current.srcObject = null;
+      }
+    }
+  }, [stream]);
+
+  const pName = participant.name || participant.userName || "Participant";
+
+  return (
+    <div className="relative rounded-3xl bg-slate-900 border border-slate-800/90 overflow-hidden min-h-65 flex items-center justify-center shadow-xl">
+      <video
+        ref={videoRef}
+        autoPlay
+        playsInline
+        className={`h-full w-full object-cover transition-opacity duration-300 ${
+          stream ? "opacity-100" : "opacity-0"
+        }`}
+      />
+
+      {!stream && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center space-y-2 bg-slate-900">
+          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-purple-600/30 text-2xl font-bold text-purple-300 border border-purple-500/30">
+            {pName.charAt(0).toUpperCase()}
+          </div>
+          <span className="text-xs font-semibold text-slate-300">{pName}</span>
+        </div>
+      )}
+
+      {/* Participant Label Overlay */}
+      <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between rounded-xl bg-slate-950/70 backdrop-blur-md px-3 py-1.5 text-xs text-white border border-white/10">
+        <span className="font-bold truncate">{pName}</span>
+        <span className="rounded-full bg-purple-500/20 text-purple-300 px-2 py-0.5 text-[10px] font-bold border border-purple-400/30">
+          🎧 {participant.listeningLanguage || "Telugu"}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function LiveMeetingRoom() {
   const { user } = useAuth();
+  const { loading: authLoading } = useRequireAuth();
   const navigate = useNavigate();
 
   const search = useSearch({ strict: false });
@@ -44,10 +101,14 @@ function LiveMeetingRoom() {
 
   const [socket, setSocket] = useState(null);
   const [participants, setParticipants] = useState([]);
+  const [remoteStreams, setRemoteStreams] = useState({});
   const [roomInfo, setRoomInfo] = useState(null);
   const [role, setRole] = useState("PARTICIPANT"); // "HOST" or "PARTICIPANT"
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [isMediaReady, setIsMediaReady] = useState(false); // Flips true once the mic/camera stream is actually available
   const currentSocketIdRef = useRef(null); // Track current user's socket ID using ref
+  const peerConnectionsRef = useRef(new Map());
+  const remoteStreamsRef = useRef(new Map());
 
   // Pipeline Status State Machine
   const [aiStatus, setAiStatus] = useState({
@@ -66,6 +127,56 @@ function LiveMeetingRoom() {
   const socketRef = useRef(null);
   const audioContextRef = useRef(null);
   const currentAudioRef = useRef(null); // Track current audio for cleanup
+
+  // Helper to create / get RTCPeerConnection for a remote participant
+  const createPeerConnection = (targetSocketId, s) => {
+    if (peerConnectionsRef.current.has(targetSocketId)) {
+      const existingPc = peerConnectionsRef.current.get(targetSocketId);
+      existingPc.close();
+      peerConnectionsRef.current.delete(targetSocketId);
+    }
+
+    console.log(`[WebRTC] Initializing RTCPeerConnection for socket: ${targetSocketId}`);
+    const pc = new RTCPeerConnection(ICE_SERVERS);
+
+    // Add local tracks if available
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => {
+        pc.addTrack(track, mediaStreamRef.current);
+      });
+    }
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate && s) {
+        s.emit("webrtc-ice-candidate", {
+          toSocketId: targetSocketId,
+          candidate: event.candidate,
+        });
+      }
+    };
+
+    pc.ontrack = (event) => {
+      console.log(`[WebRTC] Received remote track (${event.track.kind}) from ${targetSocketId}`);
+      const stream = event.streams[0] || new MediaStream([event.track]);
+      remoteStreamsRef.current.set(targetSocketId, stream);
+      setRemoteStreams((prev) => ({ ...prev, [targetSocketId]: stream }));
+    };
+
+    pc.onconnectionstatechange = () => {
+      console.log(`[WebRTC] Peer ${targetSocketId} connection state: ${pc.connectionState}`);
+      if (pc.connectionState === "disconnected" || pc.connectionState === "failed" || pc.connectionState === "closed") {
+        remoteStreamsRef.current.delete(targetSocketId);
+        setRemoteStreams((prev) => {
+          const updated = { ...prev };
+          delete updated[targetSocketId];
+          return updated;
+        });
+      }
+    };
+
+    peerConnectionsRef.current.set(targetSocketId, pc);
+    return pc;
+  };
 
   // Step 0: Fetch Scoped Room Info & Role Permissions from Backend
   useEffect(() => {
@@ -131,6 +242,7 @@ function LiveMeetingRoom() {
         });
 
         mediaStreamRef.current = stream;
+        setIsMediaReady(true);
 
         const videoTracks = stream.getVideoTracks();
         const audioTracks = stream.getAudioTracks();
@@ -157,6 +269,13 @@ function LiveMeetingRoom() {
         if (localVideoRef.current) {
           localVideoRef.current.srcObject = stream;
         }
+
+        // Attach tracks to existing peer connections if any
+        peerConnectionsRef.current.forEach((pc) => {
+          stream.getTracks().forEach((track) => {
+            pc.addTrack(track, stream);
+          });
+        });
       } catch (err) {
         console.error(`[Mic] ERROR: ${err.name} - ${err.message}`);
 
@@ -203,8 +322,11 @@ function LiveMeetingRoom() {
 
   // Step 2: Setup Socket.IO Connection & Signal Handlers
   useEffect(() => {
-    // Get token from cookies for Socket.IO authentication
-    const getTokenFromCookie = () => {
+    // Get token from localStorage or cookies for Socket.IO authentication
+    const getToken = () => {
+      const localToken = getAuthToken();
+      if (localToken) return localToken;
+      if (typeof document === "undefined") return null;
       const cookies = document.cookie.split(';');
       for (let cookie of cookies) {
         const [name, value] = cookie.trim().split('=');
@@ -213,12 +335,12 @@ function LiveMeetingRoom() {
       return null;
     };
 
-    const token = getTokenFromCookie();
+    const token = getToken();
     const savedCredentials = sessionStorage.getItem(`lingualive-meeting-${roomId}`);
     const password = savedCredentials ? JSON.parse(savedCredentials).password : undefined;
     
     const s = io("http://localhost:5000", { 
-      credentials: true,
+      withCredentials: true,
       auth: { token } // Send token for Socket.IO authentication
     });
     socketRef.current = s;
@@ -231,7 +353,7 @@ function LiveMeetingRoom() {
       currentSocketIdRef.current = s.id; // Store current socket ID for validation
       s.emit("join-room", {
         roomId,
-        userId: user?.id || socketRef.current?.id || "usr_guest",
+        userId: user?.id || user?._id || socketRef.current?.id || "usr_guest",
         userName: user?.name || "Participant",
         listeningLanguage,
         password,
@@ -249,7 +371,95 @@ function LiveMeetingRoom() {
     });
 
     s.on("room-participants-updated", (list) => {
+      console.log("[Socket] room-participants-updated:", list);
       setParticipants(list);
+
+      // Clean up peer connections for participants who left
+      const currentSocketIds = new Set(list.map((p) => p.socketId));
+      peerConnectionsRef.current.forEach((pc, socketId) => {
+        if (!currentSocketIds.has(socketId)) {
+          pc.close();
+          peerConnectionsRef.current.delete(socketId);
+        }
+      });
+      setRemoteStreams((prev) => {
+        const updated = { ...prev };
+        Object.keys(updated).forEach((sockId) => {
+          if (!currentSocketIds.has(sockId)) {
+            delete updated[sockId];
+          }
+        });
+        return updated;
+      });
+    });
+
+    // WebRTC Signaling Handlers
+    s.on("user-joined-webrtc", async ({ socketId, userName, name }) => {
+      if (socketId === s.id) return;
+      console.log(`[WebRTC] User joined (${name || userName}, socket: ${socketId}), initiating offer...`);
+      try {
+        const pc = createPeerConnection(socketId, s);
+        const offer = await pc.createOffer({
+          offerToReceiveAudio: true,
+          offerToReceiveVideo: true,
+        });
+        await pc.setLocalDescription(offer);
+        s.emit("webrtc-offer", { toSocketId: socketId, offer });
+      } catch (err) {
+        console.error("[WebRTC] Error creating offer for new participant:", err);
+      }
+    });
+
+    s.on("webrtc-offer", async ({ fromSocketId, offer }) => {
+      if (fromSocketId === s.id) return;
+      console.log(`[WebRTC] Received offer from ${fromSocketId}, creating answer...`);
+      try {
+        const pc = createPeerConnection(fromSocketId, s);
+        await pc.setRemoteDescription(new RTCSessionDescription(offer));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        s.emit("webrtc-answer", { toSocketId: fromSocketId, answer });
+      } catch (err) {
+        console.error("[WebRTC] Error handling offer:", err);
+      }
+    });
+
+    s.on("webrtc-answer", async ({ fromSocketId, answer }) => {
+      console.log(`[WebRTC] Received answer from ${fromSocketId}`);
+      try {
+        const pc = peerConnectionsRef.current.get(fromSocketId);
+        if (pc) {
+          await pc.setRemoteDescription(new RTCSessionDescription(answer));
+        }
+      } catch (err) {
+        console.error("[WebRTC] Error setting remote description from answer:", err);
+      }
+    });
+
+    s.on("webrtc-ice-candidate", async ({ fromSocketId, candidate }) => {
+      try {
+        const pc = peerConnectionsRef.current.get(fromSocketId);
+        if (pc && candidate) {
+          await pc.addIceCandidate(new RTCIceCandidate(candidate));
+        }
+      } catch (err) {
+        console.error("[WebRTC] Error adding ICE candidate:", err);
+      }
+    });
+
+    s.on("user-left-webrtc", ({ socketId }) => {
+      console.log(`[WebRTC] User left: ${socketId}`);
+      const pc = peerConnectionsRef.current.get(socketId);
+      if (pc) {
+        pc.close();
+        peerConnectionsRef.current.delete(socketId);
+      }
+      remoteStreamsRef.current.delete(socketId);
+      setRemoteStreams((prev) => {
+        const updated = { ...prev };
+        delete updated[socketId];
+        return updated;
+      });
     });
 
     s.on("ai-translation-status", (data) => {
@@ -436,7 +646,7 @@ function LiveMeetingRoom() {
         }
       }
     };
-  }, [socket, isMicOn, roomId]);
+  }, [socket, isMicOn, roomId, isMediaReady]);
 
   const handleLanguageChange = (newLang) => {
     setListeningLanguage(newLang);
@@ -515,6 +725,14 @@ function LiveMeetingRoom() {
     }
     navigate({ to: "/meetings" });
   };
+
+  if (authLoading || !user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-sm text-slate-400">
+        Loading…
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-950 text-white flex flex-col font-sans">
@@ -622,28 +840,23 @@ function LiveMeetingRoom() {
             </div>
 
             {/* Remote Participants or Waiting State */}
-            {participants.filter((p) => p.socketId !== socket?.id).length > 0 ? (
+            {participants.filter(
+              (p) =>
+                p.socketId !== (currentSocketIdRef.current || socket?.id) &&
+                String(p.userId) !== String(user?.id || user?._id)
+            ).length > 0 ? (
               participants
-                .filter((p) => p.socketId !== socket?.id)
-                .map((p, idx) => (
-                  <div
-                    key={idx}
-                    className="relative rounded-3xl bg-slate-900 border border-slate-800/90 overflow-hidden min-h-65 flex items-center justify-center shadow-xl"
-                  >
-                    <div className="flex flex-col items-center justify-center space-y-2">
-                      <div className="flex h-16 w-16 items-center justify-center rounded-full bg-purple-600/30 text-2xl font-bold text-purple-300 border border-purple-500/30">
-                        {p.userName.charAt(0).toUpperCase()}
-                      </div>
-                      <span className="text-xs font-semibold text-slate-300">{p.userName}</span>
-                    </div>
-
-                    <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between rounded-xl bg-slate-950/70 backdrop-blur-md px-3 py-1.5 text-xs text-white border border-white/10">
-                      <span className="font-bold truncate">{p.userName}</span>
-                      <span className="rounded-full bg-purple-500/20 text-purple-300 px-2 py-0.5 text-[10px] font-bold border border-purple-400/30">
-                        🎧 {p.listeningLanguage || "Telugu"}
-                      </span>
-                    </div>
-                  </div>
+                .filter(
+                  (p) =>
+                    p.socketId !== (currentSocketIdRef.current || socket?.id) &&
+                    String(p.userId) !== String(user?.id || user?._id)
+                )
+                .map((p) => (
+                  <RemoteVideoTile
+                    key={p.socketId || p.userId}
+                    participant={p}
+                    stream={remoteStreams[p.socketId]}
+                  />
                 ))
             ) : (
               <div className="rounded-3xl bg-slate-900/60 border border-slate-800/80 p-6 flex flex-col items-center justify-center text-center space-y-3 text-slate-500">

@@ -13,7 +13,7 @@ export const AboutSection = () => {
             About LinguaLive AI
           </h2>
           <p className="mt-4 text-sm text-slate-600 leading-relaxed">
-            LinguaLive AI is built using the MERN stack (MongoDB, Express, React, Node.js) and powered by WebRTC, Socket.IO, Deepgram, Gemini 1.5 Flash, and ElevenLabs. It empowers global teams and individuals to communicate seamlessly without language barriers.
+            LinguaLive AI is built using the MERN stack (MongoDB, Express, React, Node.js) and powered by WebRTC and Socket.IO, with real-time speech understanding, translation, and natural voice output running behind the scenes. It empowers global teams and individuals to communicate seamlessly without language barriers.
           </p>
         </div>
 

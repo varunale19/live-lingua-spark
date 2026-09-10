@@ -678,7 +678,7 @@ export function normalizeLanguage(identifier) {
       l.code.toLowerCase() === query ||
       l.name.toLowerCase() === query ||
       l.nativeName.toLowerCase() === query ||
-      l.geminiName.toLowerCase() === query
+      l.geminiName.toLowerCase() === query,
   );
 
   return match || LANGUAGES.find((l) => l.code === "te");

@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { X, Video, Copy, Check, Sparkles, Volume2, Key, Eye, EyeOff, ShieldCheck } from "lucide-react";
+import React, { useState, useEffect } from "react";
+import { X, Video, Copy, Check, Sparkles, Key, Eye, EyeOff, ShieldCheck, Users, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../../context/AuthContext";
 
@@ -7,13 +7,55 @@ export const CreateMeetingModal = ({ isOpen, onClose, onSuccess }) => {
   const { user } = useAuth();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [participantInput, setParticipantInput] = useState("");
+  const [selectedParticipants, setSelectedParticipants] = useState([]);
+  const [availableContacts, setAvailableContacts] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdMeeting, setCreatedMeeting] = useState(null);
   const [copiedId, setCopiedId] = useState(false);
   const [copiedPass, setCopiedPass] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
+  useEffect(() => {
+    if (isOpen) {
+      // Fetch user's contacts for easy participant selection
+      fetch("http://localhost:5000/api/contacts", { credentials: "include" })
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.success && Array.isArray(data.contacts)) {
+            setAvailableContacts(data.contacts);
+          }
+        })
+        .catch((err) => console.error("Error loading contacts in modal:", err));
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
+
+  const handleAddParticipantEmail = () => {
+    const trimmed = participantInput.trim();
+    if (!trimmed) return;
+    if (selectedParticipants.includes(trimmed)) {
+      toast.error("Participant already added");
+      return;
+    }
+    setSelectedParticipants([...selectedParticipants, trimmed]);
+    setParticipantInput("");
+  };
+
+  const handleToggleContact = (contact) => {
+    const identifier = contact.email || contact.name || contact.id;
+    if (!identifier) return;
+    if (selectedParticipants.includes(identifier)) {
+      setSelectedParticipants(selectedParticipants.filter((e) => e !== identifier));
+    } else {
+      setSelectedParticipants([...selectedParticipants, identifier]);
+    }
+  };
+
+  const handleRemoveParticipant = (item) => {
+    setSelectedParticipants(selectedParticipants.filter((e) => e !== item));
+  };
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -25,13 +67,21 @@ export const CreateMeetingModal = ({ isOpen, onClose, onSuccess }) => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ name: name.trim(), description: description.trim() }),
+        body: JSON.stringify({
+          name: name.trim(),
+          description: description.trim(),
+          participants: selectedParticipants,
+        }),
       });
 
       const data = await res.json();
       if (data.success && data.meeting) {
         setCreatedMeeting(data.meeting);
-        toast.success("Meeting created successfully!");
+        toast.success(
+          selectedParticipants.length > 0
+            ? `Meeting created and ${selectedParticipants.length} invitation(s) sent!`
+            : "Meeting created successfully!"
+        );
       } else {
         toast.error(data.message || "Failed to create meeting");
       }
@@ -62,6 +112,12 @@ export const CreateMeetingModal = ({ isOpen, onClose, onSuccess }) => {
   };
 
   const handleStart = () => {
+    if (createdMeeting?.meetingId && createdMeeting?.password) {
+      sessionStorage.setItem(
+        `lingualive-meeting-${createdMeeting.meetingId}`,
+        JSON.stringify({ password: createdMeeting.password })
+      );
+    }
     onSuccess(createdMeeting);
     onClose();
   };
@@ -70,6 +126,8 @@ export const CreateMeetingModal = ({ isOpen, onClose, onSuccess }) => {
     setCreatedMeeting(null);
     setName("");
     setDescription("");
+    setSelectedParticipants([]);
+    setParticipantInput("");
     setShowPassword(false);
     onClose();
   };
@@ -78,7 +136,7 @@ export const CreateMeetingModal = ({ isOpen, onClose, onSuccess }) => {
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={handleModalClose} />
 
-      <div className="relative w-full max-w-md rounded-3xl bg-white p-7 shadow-2xl z-10 border border-slate-100">
+      <div className="relative w-full max-w-lg rounded-3xl bg-white p-7 shadow-2xl z-10 border border-slate-100 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-600 text-white shadow-md shadow-blue-500/20">
@@ -89,7 +147,7 @@ export const CreateMeetingModal = ({ isOpen, onClose, onSuccess }) => {
                 {createdMeeting ? "Meeting Created 🎉" : "Create a Meeting"}
               </h3>
               <p className="text-xs text-slate-500">
-                {createdMeeting ? "Share credentials with participants" : "Start a live video conversation"}
+                {createdMeeting ? "Share credentials or invite participants" : "Start a live video conversation"}
               </p>
             </div>
           </div>
@@ -122,6 +180,85 @@ export const CreateMeetingModal = ({ isOpen, onClose, onSuccess }) => {
                 onChange={(e) => setDescription(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-white py-2.5 px-3.5 text-sm font-medium text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
               />
+            </div>
+
+            {/* Invite Participants / Notify Contacts */}
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-slate-700">
+                Invite Participants (Real-Time Notification)
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  placeholder="Enter participant name or email (e.g. Bhuvan or friend@example.com)"
+                  value={participantInput}
+                  onChange={(e) => setParticipantInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddParticipantEmail();
+                    }
+                  }}
+                  className="flex-1 rounded-xl border border-slate-200 bg-white py-2 px-3 text-xs font-medium text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddParticipantEmail}
+                  className="rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer flex items-center gap-1"
+                >
+                  <Plus size={13} /> Add
+                </button>
+              </div>
+
+              {/* Quick Contact Selection */}
+              {availableContacts.length > 0 && (
+                <div className="pt-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
+                    Or select from Contacts:
+                  </span>
+                  <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                    {availableContacts.map((c) => {
+                      const isSelected = selectedParticipants.includes(c.email) || selectedParticipants.includes(c.name);
+                      return (
+                        <button
+                          key={c.id || c._id}
+                          type="button"
+                          onClick={() => handleToggleContact(c)}
+                          className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-all cursor-pointer flex items-center gap-1.5 ${
+                            isSelected
+                              ? "bg-blue-50 border-blue-300 text-blue-700 font-bold"
+                              : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                          }`}
+                        >
+                          {isSelected && <Check size={11} className="text-blue-600" />}
+                          {c.name} {c.email ? `(${c.email})` : ""}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Selected List Chips */}
+              {selectedParticipants.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {selectedParticipants.map((email) => (
+                    <span
+                      key={email}
+                      className="inline-flex items-center gap-1 rounded-md bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-800"
+                    >
+                      {email}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveParticipant(email)}
+                        className="text-blue-600 hover:text-blue-900 cursor-pointer"
+                      >
+                        <X size={12} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="rounded-xl bg-blue-50/70 p-3.5 border border-blue-100 text-xs text-slate-600">

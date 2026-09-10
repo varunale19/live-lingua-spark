@@ -4,6 +4,7 @@ import {
   login,
   getMe,
   logout,
+  changePassword,
   forgotPassword,
   googleAuthInit,
   googleAuthCallback,
@@ -16,6 +17,7 @@ router.post("/register", register);
 router.post("/login", login);
 router.get("/me", authMiddleware, getMe);
 router.post("/logout", logout);
+router.post("/change-password", authMiddleware, changePassword);
 router.post("/forgot-password", forgotPassword);
 
 // Google OAuth routes

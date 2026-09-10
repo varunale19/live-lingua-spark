@@ -21,9 +21,13 @@ import {
   XCircle,
   AlertTriangle,
   Trash2,
+  Users,
 } from "lucide-react";
+import { toast } from "sonner";
 import { DashboardLayout } from "../components/dashboard/DashboardLayout";
+import { NotificationBell } from "../components/dashboard/NotificationBell";
 import { useAuth } from "../context/AuthContext";
+import { useRequireAuth } from "../hooks/useRequireAuth";
 
 export const Route = createFileRoute("/meetings")({
   head: () => ({
@@ -37,6 +41,7 @@ export const Route = createFileRoute("/meetings")({
 
 function MeetingsPage() {
   const { user } = useAuth();
+  const { loading: authLoading } = useRequireAuth();
   const navigate = useNavigate();
 
   const [meetings, setMeetings] = useState([]);
@@ -54,10 +59,14 @@ function MeetingsPage() {
   // Form states for schedule modal
   const [schedName, setSchedName] = useState("");
   const [schedDesc, setSchedDesc] = useState("");
+  const [schedParticipantInput, setSchedParticipantInput] = useState("");
+  const [schedParticipants, setSchedParticipants] = useState([]);
+  const [contactsList, setContactsList] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     fetchMeetings(true);
+    fetchContacts();
     const interval = setInterval(() => {
       setCurrentTime(Date.now());
       fetchMeetings(false); // Silent background polling
@@ -71,6 +80,18 @@ function MeetingsPage() {
       window.removeEventListener("click", closeMenu);
     };
   }, []);
+
+  const fetchContacts = async () => {
+    try {
+      const res = await fetch("http://localhost:5000/api/contacts", { credentials: "include" });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.contacts)) {
+        setContactsList(data.contacts);
+      }
+    } catch (e) {
+      console.error("Error fetching contacts:", e);
+    }
+  };
 
   const fetchMeetings = async (showLoading = true) => {
     try {
@@ -97,14 +118,6 @@ function MeetingsPage() {
   };
 
   const handleJoinRoom = async (meetingId) => {
-    try {
-      await fetch("http://localhost:5000/api/meetings/join", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ meetingId }),
-      });
-    } catch (e) {}
     navigate({ to: "/room", search: { id: meetingId } });
   };
 
@@ -144,6 +157,7 @@ function MeetingsPage() {
         body: JSON.stringify({
           name: schedName.trim(),
           description: schedDesc.trim(),
+          participants: schedParticipants,
         }),
       });
 
@@ -152,10 +166,20 @@ function MeetingsPage() {
         setIsScheduleModalOpen(false);
         setSchedName("");
         setSchedDesc("");
+        setSchedParticipants([]);
+        setSchedParticipantInput("");
+        toast.success(
+          schedParticipants.length > 0
+            ? `Meeting created and ${schedParticipants.length} invitation(s) sent!`
+            : "Meeting created successfully!"
+        );
         fetchMeetings(false);
+      } else {
+        toast.error(data.message || "Failed to create meeting");
       }
     } catch (error) {
       console.error("Schedule error:", error);
+      toast.error("Network error creating meeting");
     } finally {
       setIsSubmitting(false);
     }
@@ -192,15 +216,28 @@ function MeetingsPage() {
 
   const liveMeeting = meetings.find((m) => m.status === "live");
 
+  if (authLoading || !user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-sm text-slate-400">
+        Loading…
+      </div>
+    );
+  }
+
   return (
     <DashboardLayout>
       <div className="p-6 md:p-10 space-y-6 max-w-7xl mx-auto">
         {/* Header */}
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">My Meetings</h1>
-          <p className="mt-1 text-sm text-slate-500 font-medium">
-            View and manage your translation meetings and participant listening preferences.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-100">
+          <div>
+            <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">My Meetings</h1>
+            <p className="mt-1 text-sm text-slate-500 font-medium">
+              View and manage your translation meetings and participant listening preferences.
+            </p>
+          </div>
+          <div className="flex items-center gap-3 self-end sm:self-auto">
+            <NotificationBell />
+          </div>
         </div>
 
         {/* Live Notification Banner */}
@@ -733,6 +770,100 @@ function MeetingsPage() {
                 />
               </div>
 
+              {/* Invite Participants */}
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-slate-700">
+                  Invite Participants (Real-Time Notification)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="Enter name or email to invite (e.g. Bhuvan)"
+                    value={schedParticipantInput}
+                    onChange={(e) => setSchedParticipantInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        const val = schedParticipantInput.trim();
+                        if (val && !schedParticipants.includes(val)) {
+                          setSchedParticipants([...schedParticipants, val]);
+                          setSchedParticipantInput("");
+                        }
+                      }
+                    }}
+                    className="flex-1 rounded-xl border border-slate-200 bg-white py-2 px-3 text-xs font-medium text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const val = schedParticipantInput.trim();
+                      if (val && !schedParticipants.includes(val)) {
+                        setSchedParticipants([...schedParticipants, val]);
+                        setSchedParticipantInput("");
+                      }
+                    }}
+                    className="rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer flex items-center gap-1"
+                  >
+                    <Plus size={13} /> Add
+                  </button>
+                </div>
+
+                {contactsList.length > 0 && (
+                  <div className="pt-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
+                      Quick add from contacts:
+                    </span>
+                    <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
+                      {contactsList.map((c) => {
+                        const isSel = schedParticipants.includes(c.email) || schedParticipants.includes(c.name);
+                        return (
+                          <button
+                            key={c.id || c._id}
+                            type="button"
+                            onClick={() => {
+                              const target = c.email || c.name;
+                              if (isSel) {
+                                setSchedParticipants(schedParticipants.filter((e) => e !== c.email && e !== c.name));
+                              } else {
+                                setSchedParticipants([...schedParticipants, target]);
+                              }
+                            }}
+                            className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border transition-all cursor-pointer flex items-center gap-1 ${
+                              isSel
+                                ? "bg-blue-50 border-blue-300 text-blue-700 font-bold"
+                                : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                            }`}
+                          >
+                            {isSel && <Check size={10} className="text-blue-600" />}
+                            {c.name} {c.email ? `(${c.email})` : ""}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {schedParticipants.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {schedParticipants.map((email) => (
+                      <span
+                        key={email}
+                        className="inline-flex items-center gap-1 rounded-md bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-800"
+                      >
+                        {email}
+                        <button
+                          type="button"
+                          onClick={() => setSchedParticipants(schedParticipants.filter((e) => e !== email))}
+                          className="text-blue-600 hover:text-blue-900 cursor-pointer"
+                        >
+                          <X size={12} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div className="rounded-xl bg-blue-50/70 p-3.5 border border-blue-100 text-xs text-slate-600">
                 <span className="font-bold text-blue-700 flex items-center gap-1.5 mb-1">
                   <Sparkles size={14} /> Automatic Lifecycle Tracking
@@ -790,6 +921,22 @@ function MeetingsPage() {
                 <div>
                   <span className="text-[11px] font-bold text-slate-400 uppercase">Recorded Duration</span>
                   <p className="font-bold text-slate-800 mt-0.5">{selectedDetailsMeeting.duration}</p>
+                </div>
+
+                <div>
+                  <span className="text-[11px] font-bold text-slate-400 uppercase">Host</span>
+                  <p className="font-bold text-slate-800 mt-0.5">{selectedDetailsMeeting.hostName || "Host"}</p>
+                </div>
+
+                <div>
+                  <span className="text-[11px] font-bold text-slate-400 uppercase">Your Role</span>
+                  <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold mt-0.5 ${
+                    selectedDetailsMeeting.isHost
+                      ? "bg-blue-100 text-blue-800"
+                      : "bg-emerald-100 text-emerald-800"
+                  }`}>
+                    {selectedDetailsMeeting.isHost ? "Host" : "Participant"}
+                  </span>
                 </div>
 
                 <div className="col-span-2">

@@ -14,7 +14,11 @@ export async function authMiddleware(req, res, next) {
       return;
     }
 
-    const secret = process.env.JWT_SECRET || "lingualive_super_secret_jwt_key_2026";
+    const secret = process.env.JWT_SECRET;
+    if (!secret) {
+      res.status(500).json({ success: false, message: "Server configuration error: JWT_SECRET not set" });
+      return;
+    }
     const decoded = jwt.verify(token, secret);
 
     const user = await User.findById(decoded.userId);

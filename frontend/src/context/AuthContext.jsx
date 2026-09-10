@@ -4,6 +4,12 @@ const AuthContext = createContext(undefined);
 
 const API_BASE_URL = "http://localhost:5000/api/auth";
 const LOCAL_STORAGE_KEY = "lingualive_user";
+const TOKEN_STORAGE_KEY = "lingualive_token";
+
+export const getAuthToken = () => {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem(TOKEN_STORAGE_KEY);
+};
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
@@ -12,11 +18,14 @@ export const AuthProvider = ({ children }) => {
   const [modalMode, setModalMode] = useState("login");
   const [authError, setAuthError] = useState(null);
 
-  const saveLocalUser = (userData) => {
+  const saveLocalUser = (userData, token = null) => {
     setUser(userData);
     if (typeof window !== "undefined") {
       try {
         localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(userData));
+        if (token) {
+          localStorage.setItem(TOKEN_STORAGE_KEY, token);
+        }
       } catch (e) {
         console.warn("LocalStorage save error:", e);
       }
@@ -28,10 +37,15 @@ export const AuthProvider = ({ children }) => {
     if (typeof window !== "undefined") {
       try {
         localStorage.removeItem(LOCAL_STORAGE_KEY);
+        localStorage.removeItem(TOKEN_STORAGE_KEY);
       } catch (e) {
         console.warn("LocalStorage remove error:", e);
       }
     }
+  };
+
+  const updateUser = (userData) => {
+    saveLocalUser({ ...user, ...userData });
   };
 
   const openAuthModal = (mode = "login") => {
@@ -79,14 +93,22 @@ export const AuthProvider = ({ children }) => {
       if (res.ok) {
         const data = await res.json();
         if (data.success && data.user) {
-          saveLocalUser(data.user);
+          saveLocalUser(data.user, data.token || urlToken);
           if (urlToken) {
             window.history.replaceState({}, document.title, window.location.pathname);
           }
         }
+      } else {
+        // Any non-OK response (401 or otherwise) means the session could not be
+        // confirmed — do not keep rendering a stale local account.
+        removeLocalUser();
       }
     } catch (error) {
-      console.warn("Auth check: Backend offline, using local session state if available.");
+      // The validation request itself failed (backend unreachable, network error, etc).
+      // Treat this the same as a rejected session: an unconfirmed session must not be
+      // trusted, otherwise a stale/invalid token would keep granting access indefinitely.
+      console.warn("Auth check: could not validate session, signing out locally.", error);
+      removeLocalUser();
     } finally {
       setLoading(false);
     }
@@ -108,23 +130,15 @@ export const AuthProvider = ({ children }) => {
       const data = await res.json();
 
       if (res.ok && data.success) {
-        saveLocalUser(data.user);
+        saveLocalUser(data.user, data.token);
         closeAuthModal();
         return { success: true };
       } else {
         return { success: false, message: data.message || "Invalid credentials." };
       }
     } catch (error) {
-      const fallbackUser = {
-        id: "usr_" + Math.random().toString(36).substring(2, 9),
-        name: email.split("@")[0] || "User",
-        email: email,
-        listeningLanguage: "Telugu",
-        createdAt: new Date().toISOString(),
-      };
-      saveLocalUser(fallbackUser);
-      closeAuthModal();
-      return { success: true };
+      console.error("Login error:", error);
+      return { success: false, message: "Network error. Please check your connection and try again." };
     }
   };
 
@@ -146,23 +160,15 @@ export const AuthProvider = ({ children }) => {
       const data = await res.json();
 
       if (res.ok && data.success) {
-        saveLocalUser(data.user);
+        saveLocalUser(data.user, data.token);
         closeAuthModal();
         return { success: true };
       } else {
         return { success: false, message: data.message || "Registration failed." };
       }
     } catch (error) {
-      const fallbackUser = {
-        id: "usr_" + Math.random().toString(36).substring(2, 9),
-        name: name.trim() || email.split("@")[0],
-        email: email.toLowerCase().trim(),
-        listeningLanguage: "Telugu",
-        createdAt: new Date().toISOString(),
-      };
-      saveLocalUser(fallbackUser);
-      closeAuthModal();
-      return { success: true };
+      console.error("Registration error:", error);
+      return { success: false, message: "Network error. Please check your connection and try again." };
     }
   };
 
@@ -223,6 +229,7 @@ export const AuthProvider = ({ children }) => {
         logout,
         forgotPassword,
         checkAuthStatus,
+        updateUser,
       }}
     >
       {children}

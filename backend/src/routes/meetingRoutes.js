@@ -12,15 +12,16 @@ import { authMiddleware } from "../middleware/authMiddleware.js";
 
 const router = Router();
 
-// Allow meeting end, cancellation, verification, and room info queries
+// Verification endpoint (no auth required for initial meeting validation)
 router.post("/verify", verifyMeeting);
-router.post("/end", endMeeting);
-router.post("/cancel", cancelMeeting);
 
+// All other endpoints require authentication
 router.use(authMiddleware);
 
 router.post("/create", createMeeting);
 router.post("/join", joinMeeting);
+router.post("/end", endMeeting);
+router.post("/cancel", cancelMeeting);
 router.get("/room-info/:meetingId", getRoomInfo);
 router.get("/", getMyMeetings);
 

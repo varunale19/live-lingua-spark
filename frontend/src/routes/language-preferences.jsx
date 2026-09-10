@@ -3,7 +3,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Volume2, Sparkles, Check, Mic, ArrowDown, Search, Globe, Filter } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../context/AuthContext";
+import { useRequireAuth } from "../hooks/useRequireAuth";
 import { DashboardLayout } from "../components/dashboard/DashboardLayout";
+import { NotificationBell } from "../components/dashboard/NotificationBell";
 import { LANGUAGES, normalizeLanguage } from "../config/languages";
 
 export const Route = createFileRoute("/language-preferences")({
@@ -18,6 +20,7 @@ export const Route = createFileRoute("/language-preferences")({
 
 function LanguagePreferencesPage() {
   const { user, updateUser } = useAuth();
+  const { loading: authLoading } = useRequireAuth();
   const [selectedLanguage, setSelectedLanguage] = useState(user?.listeningLanguage || "Telugu");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedRegion, setSelectedRegion] = useState("All"); // "All", "Indian", "International"
@@ -29,27 +32,23 @@ function LanguagePreferencesPage() {
     }
   }, [user]);
 
-  const activeLangObj = useMemo(() => normalizeLanguage(selectedLanguage), [selectedLanguage]);
+  const activeLangObj = useMemo(() => {
+    return LANGUAGES.find((l) => l.name === selectedLanguage) || LANGUAGES[0];
+  }, [selectedLanguage]);
 
   const filteredLanguages = useMemo(() => {
-    return LANGUAGES.filter((lang) => {
-      // Region filter
-      if (selectedRegion !== "All" && lang.region !== selectedRegion) {
-        return false;
-      }
-      // Search filter (English name, native name, or code)
-      if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase().trim();
-      return (
-        lang.name.toLowerCase().includes(q) ||
-        lang.nativeName.toLowerCase().includes(q) ||
-        lang.code.toLowerCase().includes(q)
-      );
+    return LANGUAGES.filter((l) => {
+      const matchesSearch =
+        l.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        l.nativeName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        l.code.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesRegion =
+        selectedRegion === "All" || l.region.toLowerCase() === selectedRegion.toLowerCase();
+      return matchesSearch && matchesRegion;
     });
   }, [searchQuery, selectedRegion]);
 
-  const handleSave = async (langName) => {
-    const langObj = normalizeLanguage(langName);
+  const handleSelect = async (langObj) => {
     setSelectedLanguage(langObj.name);
     try {
       const response = await fetch("http://localhost:5000/api/user/listening-language", {
@@ -70,19 +69,33 @@ function LanguagePreferencesPage() {
     }
   };
 
+  if (authLoading || !user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-sm text-slate-400">
+        Loading…
+      </div>
+    );
+  }
+
   return (
     <DashboardLayout>
       <div className="p-6 md:p-10 space-y-8 max-w-5xl">
         {/* Header */}
-        <div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3.5 py-1 text-xs font-bold text-blue-600 border border-blue-100 mb-2">
-            <Volume2 size={13} />
-            Output Audio Preference
-          </span>
-          <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">Language Preferences</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Choose the language you want to hear during conversations. The system automatically detects what others speak.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-100">
+          <div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3.5 py-1 text-xs font-bold text-blue-600 border border-blue-100 mb-2">
+              <Volume2 size={13} />
+              Output Audio Preference
+            </span>
+            <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">Language Preferences</h1>
+            <p className="mt-1 text-sm text-slate-600">
+              Choose the language you want to hear during conversations. The system automatically detects what others speak.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3 self-end sm:self-auto">
+            <NotificationBell />
+          </div>
         </div>
 
         {/* Current Active Language Banner */}
@@ -243,7 +256,7 @@ function LanguagePreferencesPage() {
                 <button
                   key={lang.code}
                   type="button"
-                  onClick={() => handleSave(lang.name)}
+                  onClick={() => handleSelect(lang)}
                   className={`flex items-center justify-between rounded-2xl border p-4 text-left transition-all cursor-pointer ${
                     isSelected
                       ? "border-blue-600 bg-blue-600 text-white shadow-md shadow-blue-500/20"

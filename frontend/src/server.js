@@ -1,7 +1,4 @@
-import {
-  createStartHandler,
-  defaultRenderHandler,
-} from "@tanstack/react-start/server";
+import { createStartHandler, defaultRenderHandler } from "@tanstack/react-start/server";
 import { getRouter } from "./router.js";
 
 const handler = createStartHandler({

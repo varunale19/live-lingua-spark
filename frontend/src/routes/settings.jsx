@@ -2,7 +2,9 @@ import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { User as UserIcon, Lock, Mic, Bell, Volume2, Video, Check } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useRequireAuth } from "../hooks/useRequireAuth";
 import { DashboardLayout } from "../components/dashboard/DashboardLayout";
+import { NotificationBell } from "../components/dashboard/NotificationBell";
 import { LANGUAGES } from "../config/languages";
 
 export const Route = createFileRoute("/settings")({
@@ -17,6 +19,7 @@ export const Route = createFileRoute("/settings")({
 
 function SettingsPage() {
   const { user, updateUser } = useAuth();
+  const { loading: authLoading } = useRequireAuth();
   const [activeTab, setActiveTab] = useState("profile");
 
   const [name, setName] = useState(user?.name || "");
@@ -69,14 +72,28 @@ function SettingsPage() {
     }
   };
 
+  if (authLoading || !user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-sm text-slate-400">
+        Loading…
+      </div>
+    );
+  }
+
   return (
     <DashboardLayout>
       <div className="p-6 md:p-10 space-y-6 max-w-5xl">
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">Settings</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Manage your account details, audio/video devices, and listening language preferences.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-100">
+          <div>
+            <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">Settings</h1>
+            <p className="mt-1 text-sm text-slate-600">
+              Manage your account details, audio/video devices, and listening language preferences.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3 self-end sm:self-auto">
+            <NotificationBell />
+          </div>
         </div>
 
         <div className="flex border-b border-slate-200 overflow-x-auto gap-2">

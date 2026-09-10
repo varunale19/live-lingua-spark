@@ -26,6 +26,18 @@ const meetingSchema = new mongoose.Schema(
       ref: "User",
       required: true,
     },
+    invitedParticipantIds: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+      },
+    ],
+    participantIds: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+      },
+    ],
     status: {
       type: String,
       enum: ["upcoming", "live", "completed", "cancelled"],

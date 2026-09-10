@@ -51,10 +51,6 @@ export const JoinMeetingModal = ({
       setErrorMsg("Meeting ID is required.");
       return;
     }
-    if (!password.trim()) {
-      setErrorMsg("Meeting password is required.");
-      return;
-    }
 
     setIsVerifying(true);
     setErrorMsg("");
@@ -172,8 +168,7 @@ export const JoinMeetingModal = ({
               <div className="relative">
                 <input
                   type={showPassword ? "text" : "password"}
-                  required
-                  placeholder="Enter Meeting Password"
+                  placeholder="Enter Meeting Password (or leave blank if invited)"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-3.5 pr-10 text-sm font-medium text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 font-mono"

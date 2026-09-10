@@ -13,6 +13,7 @@ import { Toaster } from "sonner";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { AuthProvider } from "../context/AuthContext";
+import { SocketProvider } from "../context/SocketContext";
 import { AuthModal } from "../components/auth/AuthModal";
 
 function NotFoundComponent() {
@@ -126,9 +127,11 @@ function RootComponent() {
     <RootDocument>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <Toaster position="top-right" richColors />
-          <Outlet />
-          <AuthModal />
+          <SocketProvider>
+            <Toaster position="top-right" richColors />
+            <Outlet />
+            <AuthModal />
+          </SocketProvider>
         </AuthProvider>
       </QueryClientProvider>
     </RootDocument>

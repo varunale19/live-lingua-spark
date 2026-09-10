@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Video, Link2, AudioLines, ShieldCheck, Bell, Plus, Eye, EyeOff } from "lucide-react";
+import { Video, Link2, AudioLines, ShieldCheck, Plus, Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../context/AuthContext";
+import { useRequireAuth } from "../hooks/useRequireAuth";
 import { DashboardLayout } from "../components/dashboard/DashboardLayout";
 import { CreateMeetingModal } from "../components/dashboard/CreateMeetingModal";
 import { JoinMeetingModal } from "../components/dashboard/JoinMeetingModal";
+import { NotificationBell } from "../components/dashboard/NotificationBell";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({
@@ -104,6 +106,7 @@ function JoinMeetingIllustration() {
 
 function Dashboard() {
   const { user } = useAuth();
+  const { loading: authLoading } = useRequireAuth();
   const navigate = useNavigate();
 
   const [joinIdInput, setJoinIdInput] = useState("");
@@ -159,6 +162,14 @@ function Dashboard() {
     navigate({ to: "/room", search: { id: roomId } });
   };
 
+  if (authLoading || !user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-sm text-slate-400">
+        Loading…
+      </div>
+    );
+  }
+
   return (
     <DashboardLayout>
       <div className="p-6 md:p-10 space-y-8 max-w-6xl">
@@ -174,14 +185,7 @@ function Dashboard() {
           </div>
 
           <div className="flex items-center gap-3 self-end sm:self-auto">
-            <button
-              className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 shadow-xs hover:bg-slate-50 hover:text-slate-800 transition-colors cursor-pointer"
-              title="Notifications"
-              aria-label="Notifications"
-            >
-              <Bell size={18} />
-              <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-blue-600 ring-2 ring-white" />
-            </button>
+            <NotificationBell onSelectMeeting={(code) => setJoinIdInput(code)} />
 
             <div className="flex items-center gap-2.5 pl-2 border-l border-slate-200">
               {user?.profilePicture ? (
@@ -246,7 +250,7 @@ function Dashboard() {
         {/* 3. MAIN ACTION CARDS */}
         <div className="grid gap-6 md:grid-cols-2">
           {/* CARD 1 — CREATE A MEETING */}
-          <div className="rounded-3xl border border-blue-100 bg-gradient-to-b from-white via-white to-blue-50/30 p-7 sm:p-8 shadow-xs hover:shadow-md hover:border-blue-300 transition-all flex flex-col justify-between">
+          <div className="rounded-3xl border border-blue-100 bg-linear-to-b from-white via-white to-blue-50/30 p-7 sm:p-8 shadow-xs hover:shadow-md hover:border-blue-300 transition-all flex flex-col justify-between">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-600 text-white shadow-md shadow-blue-500/20 mb-5">
@@ -274,7 +278,7 @@ function Dashboard() {
           </div>
 
           {/* CARD 2 — JOIN A MEETING */}
-          <div className="rounded-3xl border border-emerald-100 bg-gradient-to-b from-white via-white to-emerald-50/30 p-7 sm:p-8 shadow-xs hover:shadow-md hover:border-emerald-300 transition-all flex flex-col justify-between">
+          <div className="rounded-3xl border border-emerald-100 bg-linear-to-b from-white via-white to-emerald-50/30 p-7 sm:p-8 shadow-xs hover:shadow-md hover:border-emerald-300 transition-all flex flex-col justify-between">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-md shadow-emerald-500/20 mb-5">

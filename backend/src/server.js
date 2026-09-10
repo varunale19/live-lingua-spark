@@ -12,6 +12,7 @@ import authRoutes from "./routes/authRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
 import meetingRoutes from "./routes/meetingRoutes.js";
 import contactRoutes from "./routes/contactRoutes.js";
+import notificationRoutes from "./routes/notificationRoutes.js";
 
 import { transcribeAudioChunk } from "./services/deepgramService.js";
 import { translateWithGemini } from "./services/geminiService.js";
@@ -35,8 +36,10 @@ const corsOptions = {
     const allowedOrigins = [
       'http://localhost:5173',
       'http://localhost:8080',
+      'http://localhost:8081',
       'http://127.0.0.1:5173',
       'http://127.0.0.1:8080',
+      'http://127.0.0.1:8081',
       process.env.FRONTEND_URL
     ].filter(Boolean);
 
@@ -67,6 +70,7 @@ app.use("/auth", authRoutes);
 app.use("/api/user", userRoutes);
 app.use("/api/meetings", meetingRoutes);
 app.use("/api/contacts", contactRoutes);
+app.use("/api/notifications", notificationRoutes);
 
 // Health Check API
 app.get("/api/health", (req, res) => {
@@ -110,8 +114,10 @@ const io = new Server(httpServer, {
       const allowedOrigins = [
         'http://localhost:5173',
         'http://localhost:8080',
+        'http://localhost:8081',
         'http://127.0.0.1:5173',
         'http://127.0.0.1:8080',
+        'http://127.0.0.1:8081',
         process.env.FRONTEND_URL
       ].filter(Boolean);
 
@@ -132,10 +138,19 @@ const io = new Server(httpServer, {
   },
 });
 
+app.set("io", io);
+
 // Socket.IO authentication middleware
 io.use(async (socket, next) => {
   try {
-    const token = socket.handshake.auth.token || socket.handshake.headers.cookie?.match(/token=([^;]+)/)?.[1];
+    let token = socket.handshake.auth?.token;
+    if (!token && socket.handshake.headers?.cookie) {
+      const match = socket.handshake.headers.cookie.match(/(?:^|;\s*)token=([^;]+)/);
+      if (match) token = decodeURIComponent(match[1]);
+    }
+    if (!token && socket.handshake.headers?.authorization?.startsWith("Bearer ")) {
+      token = socket.handshake.headers.authorization.split(" ")[1];
+    }
     
     if (!token) {
       console.warn(`[Socket.IO Auth] No token provided for socket ${socket.id}`);
@@ -158,21 +173,29 @@ io.use(async (socket, next) => {
 
     socket.user = user;
     socket.userId = user._id.toString();
-    console.log(`[Socket.IO Auth] Socket ${socket.id} authenticated as ${user.name} (${user.email})`);
     next();
   } catch (error) {
-    console.error(`[Socket.IO Auth] Authentication failed for socket ${socket.id}:`, error.message);
+    console.error(`[SOCKET] Authentication failed for socketId: ${socket.id}`);
     next(new Error('Authentication error: Invalid token'));
   }
 });
 
 io.on("connection", (socket) => {
-  console.log(`[Socket.IO] Client connected: ${socket.id} (User: ${socket.user?.name || 'Unknown'})`);
+  if (socket.userId) {
+    console.log(`[SOCKET]\nconnected\nsocketId: ${socket.id}\nauthenticatedUserId: ${socket.userId}`);
+    const personalRoom = `user:${socket.userId}`;
+    socket.join(personalRoom);
+    console.log(`[SOCKET] user room joined: ${personalRoom}`);
+    console.log(`[SOCKET] user room socket count: ${io.sockets.adapter.rooms.get(personalRoom)?.size || 0}`);
+  } else {
+    console.log(`[SOCKET]\nconnected\nsocketId: ${socket.id}\nauthenticatedUserId: unauthenticated`);
+  }
 
   // 1. JOIN ROOM & BROADCAST PARTICIPANT LIST
   socket.on("join-room", async ({ roomId, userId, userName, listeningLanguage, password }) => {
     const cleanRoomId = roomId.trim();
-    
+    let isHost = false;
+
     // Validate meeting exists in database
     try {
       const { Meeting } = await import("./models/Meeting.js");
@@ -190,11 +213,17 @@ io.on("connection", (socket) => {
         return;
       }
 
-      const isHost = String(meeting.hostId) === socket.userId;
-      if (meeting.meetingPasswordHash && !isHost) {
+      isHost = String(meeting.hostId) === socket.userId;
+      const isInvitedOrParticipant =
+        (Array.isArray(meeting.invitedParticipantIds) && meeting.invitedParticipantIds.some((p) => String(p) === socket.userId)) ||
+        (Array.isArray(meeting.participantIds) && meeting.participantIds.some((p) => String(p) === socket.userId));
+
+      const isAuthorized = isHost || isInvitedOrParticipant;
+
+      if (meeting.meetingPasswordHash && !isAuthorized) {
         if (!password || !(await bcrypt.compare(password.trim(), meeting.meetingPasswordHash))) {
           console.warn(`[Room Join] Invalid password for ${cleanRoomId} from socket ${socket.id}`);
-          socket.emit("error", { message: "Incorrect meeting password" });
+          socket.emit("error", { message: "Incorrect meeting password", requiresPassword: true });
           return;
         }
       }
@@ -202,6 +231,12 @@ io.on("connection", (socket) => {
       if (meeting.status === "upcoming" || meeting.status === "scheduled") {
         meeting.status = "live";
         meeting.startedAt ||= new Date();
+        await meeting.save();
+      }
+
+      // Add to participantIds if joined with valid password
+      if (!meeting.participantIds.some((p) => String(p) === socket.userId)) {
+        meeting.participantIds.push(socket.userId);
         await meeting.save();
       }
 
@@ -225,13 +260,16 @@ io.on("connection", (socket) => {
     socket.join(cleanRoomId);
 
     const userLang = listeningLanguage || "Telugu";
-    const displayName = userName || "Participant";
+    const displayName = socket.user?.name || userName || "Participant";
+    const canonicalUserId = String(socket.userId || userId || socket.id);
 
     const participant = {
       socketId: socket.id,
-      userId: userId || socket.id,
+      userId: canonicalUserId,
       userName: displayName,
+      name: displayName,
       listeningLanguage: userLang,
+      isHost: isHost,
     };
 
     let participantsList = roomsMap.get(cleanRoomId) || [];
@@ -239,12 +277,21 @@ io.on("connection", (socket) => {
     participantsList.push(participant);
     roomsMap.set(cleanRoomId, participantsList);
 
-    console.log(
-      `[Room ${cleanRoomId}] ${displayName} (${socket.id}) joined. Listening Language: ${userLang}. Total: ${participantsList.length}`
-    );
+    console.log(`\n[ROOM]`);
+    console.log(`meetingId = ${cleanRoomId}`);
+    console.log(`userId = ${canonicalUserId}`);
+    console.log(`userName = ${displayName}`);
+    console.log(`joined = true`);
+    console.log(`totalParticipants = ${participantsList.length}\n`);
 
     io.to(cleanRoomId).emit("room-participants-updated", participantsList);
-    socket.to(cleanRoomId).emit("user-joined-webrtc", { socketId: socket.id, userName: displayName });
+    socket.to(cleanRoomId).emit("user-joined-webrtc", {
+      socketId: socket.id,
+      userId: canonicalUserId,
+      userName: displayName,
+      name: displayName,
+      listeningLanguage: userLang,
+    });
   });
 
   // 2. CHANGE LISTENING LANGUAGE DURING MEETING
@@ -388,12 +435,8 @@ io.on("connection", (socket) => {
       message: `🎤 Speech detected (${detectedSpokenLang}): "${rawTranscript}"`,
     });
 
-    // Step C: Determine recipients
-    // If testing alone, deliver to self so the single user can hear/test. If multiple participants, deliver to others.
-    const targets =
-      participantsList.length === 1
-        ? participantsList
-        : participantsList.filter((p) => p.socketId !== socket.id);
+    // Step C: Determine recipients — always exclude the speaker; they must never hear their own translation.
+    const targets = participantsList.filter((p) => p.socketId !== socket.id);
 
     // Add participant limit to prevent DoS
     const MAX_PARTICIPANTS_PER_MEETING = 10;
