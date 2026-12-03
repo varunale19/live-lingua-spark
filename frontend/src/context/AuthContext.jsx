@@ -1,8 +1,9 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
+import { API_BASE_URL as BACKEND_API_ROOT } from "../config/api";
 
 const AuthContext = createContext(undefined);
 
-const API_BASE_URL = "http://localhost:5000/api/auth";
+const API_BASE_URL = `${BACKEND_API_ROOT}/api/auth`;
 const LOCAL_STORAGE_KEY = "lingualive_user";
 const TOKEN_STORAGE_KEY = "lingualive_token";
 
@@ -144,7 +145,7 @@ export const AuthProvider = ({ children }) => {
 
   const loginWithGoogle = () => {
     if (typeof window !== "undefined") {
-      window.location.href = "http://localhost:5000/api/auth/google";
+      window.location.href = `${API_BASE_URL}/google`;
     }
   };
 

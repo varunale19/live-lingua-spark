@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { API_BASE_URL } from "../config/api";
 import {
   Video,
   Calendar,
@@ -246,7 +247,7 @@ function MeetingsPage() {
 
   const fetchContacts = async () => {
     try {
-      const res = await fetch("http://localhost:5000/api/contacts", { credentials: "include" });
+      const res = await fetch(`${API_BASE_URL}/api/contacts`, { credentials: "include" });
       const data = await res.json();
       if (data.success && Array.isArray(data.contacts)) {
         setContactsList(data.contacts);
@@ -259,7 +260,7 @@ function MeetingsPage() {
   const fetchMeetings = async (showLoading = true) => {
     try {
       if (showLoading) setLoading(true);
-      const res = await fetch("http://localhost:5000/api/meetings", {
+      const res = await fetch(`${API_BASE_URL}/api/meetings`, {
         credentials: "include",
       });
       const data = await res.json();
@@ -465,7 +466,7 @@ function MeetingsPage() {
         listeningLanguage: p.listeningLanguage,
       }));
 
-      const res = await fetch("http://localhost:5000/api/meetings/create", {
+      const res = await fetch(`${API_BASE_URL}/api/meetings/create`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -545,7 +546,7 @@ function MeetingsPage() {
     setIsRescheduling(true);
     try {
       const res = await fetch(
-        `http://localhost:5000/api/meetings/${rescheduleTargetMeeting.meetingId}/reschedule`,
+        `${API_BASE_URL}/api/meetings/${rescheduleTargetMeeting.meetingId}/reschedule`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -588,7 +589,7 @@ function MeetingsPage() {
     if (!confirmCancelMeeting) return;
     setIsCancelling(true);
     try {
-      const res = await fetch("http://localhost:5000/api/meetings/cancel", {
+      const res = await fetch(`${API_BASE_URL}/api/meetings/cancel`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -615,7 +616,7 @@ function MeetingsPage() {
     if (!confirmDeleteMeeting) return;
     setIsDeleting(true);
     try {
-      const res = await fetch(`http://localhost:5000/api/meetings/${confirmDeleteMeeting.meetingId}`, {
+      const res = await fetch(`${API_BASE_URL}/api/meetings/${confirmDeleteMeeting.meetingId}`, {
         method: "DELETE",
         credentials: "include",
       });

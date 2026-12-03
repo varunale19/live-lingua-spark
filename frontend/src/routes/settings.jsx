@@ -6,6 +6,7 @@ import { useRequireAuth } from "../hooks/useRequireAuth";
 import { DashboardLayout } from "../components/dashboard/DashboardLayout";
 import { NotificationBell } from "../components/dashboard/NotificationBell";
 import { LANGUAGES } from "../config/languages";
+import { API_BASE_URL } from "../config/api";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
@@ -34,21 +35,21 @@ function SettingsPage() {
     try {
       let response;
       if (activeTab === "profile") {
-        response = await fetch("http://localhost:5000/api/user/profile", {
+        response = await fetch(`${API_BASE_URL}/api/user/profile`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
           body: JSON.stringify({ name, email }),
         });
       } else if (activeTab === "language") {
-        response = await fetch("http://localhost:5000/api/user/listening-language", {
+        response = await fetch(`${API_BASE_URL}/api/user/listening-language`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
           body: JSON.stringify({ listeningLanguage }),
         });
       } else if (activeTab === "account") {
-        response = await fetch("http://localhost:5000/api/auth/change-password", {
+        response = await fetch(`${API_BASE_URL}/api/auth/change-password`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",

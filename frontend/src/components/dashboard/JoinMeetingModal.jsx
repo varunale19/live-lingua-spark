@@ -3,6 +3,7 @@ import { X, Link2, Sparkles, CheckCircle2, Key, Eye, EyeOff, AlertCircle, Search
 import { toast } from "sonner";
 import { useAuth } from "../../context/AuthContext";
 import { LANGUAGES, normalizeLanguage, filterLanguages } from "../../config/languages";
+import { API_BASE_URL } from "../../config/api";
 
 export const JoinMeetingModal = ({
   isOpen,
@@ -48,7 +49,7 @@ export const JoinMeetingModal = ({
     setIsVerifying(true);
     setErrorMsg("");
     try {
-      const res = await fetch("http://localhost:5000/api/meetings/verify", {
+      const res = await fetch(`${API_BASE_URL}/api/meetings/verify`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -76,7 +77,7 @@ export const JoinMeetingModal = ({
     setIsVerifying(true);
     try {
       const selectedLangObj = normalizeLanguage(listeningLanguage);
-      const res = await fetch("http://localhost:5000/api/meetings/join", {
+      const res = await fetch(`${API_BASE_URL}/api/meetings/join`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",

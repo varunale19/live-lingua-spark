@@ -6,6 +6,7 @@ import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
+import mongoose from "mongoose";
 
 import { connectDB } from "./config/db.js";
 import authRoutes from "./routes/authRoutes.js";
@@ -31,22 +32,32 @@ dotenv.config();
 connectDB();
 
 const app = express();
+app.set("trust proxy", 1);
 const httpServer = createServer(app);
 
 const PORT = process.env.PORT || 5000;
 
+function getAllowedOrigins() {
+  const configuredOrigins = (process.env.FRONTEND_URL || "")
+    .split(",")
+    .map((u) => u.trim().replace(/\/$/, ""))
+    .filter(Boolean);
+
+  return [
+    "http://localhost:5173",
+    "http://localhost:8080",
+    "http://localhost:8081",
+    "http://127.0.0.1:5173",
+    "http://127.0.0.1:8080",
+    "http://127.0.0.1:8081",
+    ...configuredOrigins,
+  ];
+}
+
 // Dynamic CORS configuration - allow only specific origins
 const corsOptions = {
   origin: (origin, callback) => {
-    const allowedOrigins = [
-      'http://localhost:5173',
-      'http://localhost:8080',
-      'http://localhost:8081',
-      'http://127.0.0.1:5173',
-      'http://127.0.0.1:8080',
-      'http://127.0.0.1:8081',
-      process.env.FRONTEND_URL
-    ].filter(Boolean);
+    const allowedOrigins = getAllowedOrigins();
 
     // Allow requests with no origin (like mobile apps, Postman, etc.)
     if (!origin) {
@@ -54,7 +65,8 @@ const corsOptions = {
       return;
     }
 
-    if (allowedOrigins.includes(origin)) {
+    const cleanOrigin = origin.replace(/\/$/, "");
+    if (allowedOrigins.includes(cleanOrigin)) {
       callback(null, true);
     } else {
       console.warn(`[CORS] Blocked request from unauthorized origin: ${origin}`);
@@ -79,10 +91,22 @@ app.use("/api/notifications", notificationRoutes);
 
 // Health Check API
 app.get("/api/health", (req, res) => {
-  res.json({
-    status: "online",
+  const readyStates = {
+    0: "disconnected",
+    1: "connected",
+    2: "connecting",
+    3: "disconnecting",
+  };
+  const dbState = readyStates[mongoose.connection.readyState] || "unknown";
+  const isDbConnected = mongoose.connection.readyState === 1;
+  const httpStatus = isDbConnected || process.env.NODE_ENV !== "production" ? 200 : 503;
+
+  res.status(httpStatus).json({
+    status: isDbConnected ? "online" : "degraded",
     service: "LinguaLive AI Backend Server (Node.js/Express)",
     version: "1.0.0",
+    database: dbState,
+    dbConnected: isDbConnected,
     hasDeepgram: Boolean(process.env.DEEPGRAM_API_KEY),
     hasGemini: Boolean(process.env.GEMINI_API_KEY),
     hasElevenLabs: Boolean(process.env.ELEVENLABS_API_KEY),
@@ -153,22 +177,15 @@ function generateUniqueMessageId() {
 const io = new Server(httpServer, {
   cors: {
     origin: (origin, callback) => {
-      const allowedOrigins = [
-        'http://localhost:5173',
-        'http://localhost:8080',
-        'http://localhost:8081',
-        'http://127.0.0.1:5173',
-        'http://127.0.0.1:8080',
-        'http://127.0.0.1:8081',
-        process.env.FRONTEND_URL
-      ].filter(Boolean);
+      const allowedOrigins = getAllowedOrigins();
 
       if (!origin) {
         callback(null, true);
         return;
       }
 
-      if (allowedOrigins.includes(origin)) {
+      const cleanOrigin = origin.replace(/\/$/, "");
+      if (allowedOrigins.includes(cleanOrigin)) {
         callback(null, true);
       } else {
         console.warn(`[Socket.IO CORS] Blocked connection from unauthorized origin: ${origin}`);

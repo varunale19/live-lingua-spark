@@ -34,10 +34,11 @@ export const Route = createFileRoute("/contacts")({
 });
 
 import { LANGUAGES } from "../config/languages";
+import { API_BASE_URL as BACKEND_API_ROOT } from "../config/api";
 
 const LANGUAGE_OPTIONS = LANGUAGES.map((l) => l.name);
 
-const API_BASE_URL = "http://localhost:5000/api";
+const API_BASE_URL = `${BACKEND_API_ROOT}/api`;
 
 function formatDate(isoStr) {
   if (!isoStr) return "Never";

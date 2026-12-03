@@ -1,13 +1,14 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import { useAuth, getAuthToken } from "./AuthContext";
+import { SOCKET_URL } from "../config/api";
 
 const SocketContext = createContext({
   socket: null,
   isConnected: false,
 });
 
-const BACKEND_SOCKET_URL = import.meta.env.VITE_SOCKET_URL || "http://localhost:5000";
+const BACKEND_SOCKET_URL = SOCKET_URL;
 
 export const SocketProvider = ({ children }) => {
   const { user } = useAuth();

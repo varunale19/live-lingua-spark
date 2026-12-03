@@ -7,6 +7,7 @@ import { useRequireAuth } from "../hooks/useRequireAuth";
 import { DashboardLayout } from "../components/dashboard/DashboardLayout";
 import { NotificationBell } from "../components/dashboard/NotificationBell";
 import { LANGUAGES, normalizeLanguage, filterLanguages } from "../config/languages";
+import { API_BASE_URL } from "../config/api";
 
 export const Route = createFileRoute("/language-preferences")({
   head: () => ({
@@ -43,7 +44,7 @@ function LanguagePreferencesPage() {
   const handleSelect = async (langObj) => {
     setSelectedLanguage(langObj.name);
     try {
-      const response = await fetch("http://localhost:5000/api/user/listening-language", {
+      const response = await fetch(`${API_BASE_URL}/api/user/listening-language`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         credentials: "include",

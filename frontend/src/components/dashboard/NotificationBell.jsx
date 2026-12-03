@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { useNavigate } from "@tanstack/react-router";
 import { useAuth, getAuthToken } from "../../context/AuthContext";
 import { useSocket } from "../../context/SocketContext";
+import { API_BASE_URL } from "../../config/api";
 
 function formatRelativeTime(dateString) {
   if (!dateString) return "";
@@ -93,8 +94,8 @@ export const NotificationBell = ({ onSelectMeeting }) => {
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
 
       const [notifsRes, countRes] = await Promise.all([
-        fetch("http://localhost:5000/api/notifications", { credentials: "include", headers }),
-        fetch("http://localhost:5000/api/notifications/unread-count", { credentials: "include", headers }),
+        fetch(`${API_BASE_URL}/api/notifications`, { credentials: "include", headers }),
+        fetch(`${API_BASE_URL}/api/notifications/unread-count`, { credentials: "include", headers }),
       ]);
 
       const notifsData = await notifsRes.json();
@@ -175,7 +176,7 @@ export const NotificationBell = ({ onSelectMeeting }) => {
     try {
       const token = getToken();
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await fetch(`http://localhost:5000/api/notifications/${id}/read`, {
+      const res = await fetch(`${API_BASE_URL}/api/notifications/${id}/read`, {
         method: "PATCH",
         credentials: "include",
         headers,
@@ -196,7 +197,7 @@ export const NotificationBell = ({ onSelectMeeting }) => {
     try {
       const token = getToken();
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await fetch("http://localhost:5000/api/notifications/mark-all-read", {
+      const res = await fetch(`${API_BASE_URL}/api/notifications/mark-all-read`, {
         method: "PATCH",
         credentials: "include",
         headers,
@@ -218,7 +219,7 @@ export const NotificationBell = ({ onSelectMeeting }) => {
       const token = getToken();
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
       const itemToDelete = notifications.find((n) => n.id === id);
-      const res = await fetch(`http://localhost:5000/api/notifications/${id}`, {
+      const res = await fetch(`${API_BASE_URL}/api/notifications/${id}`, {
         method: "DELETE",
         credentials: "include",
         headers,

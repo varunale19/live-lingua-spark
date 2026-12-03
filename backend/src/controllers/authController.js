@@ -5,6 +5,16 @@ import { sendPasswordResetEmail } from "../services/emailService.js";
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
+function getAuthCookieOptions() {
+  const isProduction = process.env.NODE_ENV === "production";
+  return {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: isProduction ? "none" : "lax",
+    path: "/",
+  };
+}
+
 function generateToken(userId) {
   if (!JWT_SECRET) {
     throw new Error("JWT_SECRET environment variable is not configured");
@@ -34,12 +44,7 @@ export async function register(req, res) {
     });
 
     const token = generateToken(user._id.toString());
-    res.cookie("token", token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-    });
+    res.cookie("token", token, getAuthCookieOptions());
 
     res.status(201).json({
       success: true,
@@ -78,12 +83,7 @@ export async function login(req, res) {
     }
 
     const token = generateToken(user._id.toString());
-    res.cookie("token", token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-    });
+    res.cookie("token", token, getAuthCookieOptions());
 
     res.json({
       success: true,
@@ -121,7 +121,7 @@ export async function getMe(req, res) {
 }
 
 export async function logout(req, res) {
-  res.clearCookie("token");
+  res.clearCookie("token", getAuthCookieOptions());
   res.json({ success: true, message: "Logged out successfully." });
 }
 
@@ -391,12 +391,7 @@ export async function googleAuthCallback(req, res) {
 
     // 4. Create standard authentication session/JWT
     const token = generateToken(user._id.toString());
-    res.cookie("token", token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-    });
+    res.cookie("token", token, getAuthCookieOptions());
 
     console.log("[Google OAuth] Login successful");
 

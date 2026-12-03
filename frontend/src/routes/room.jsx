@@ -41,6 +41,7 @@ import { useAuth, getAuthToken } from "../context/AuthContext";
 import { useRequireAuth } from "../hooks/useRequireAuth";
 import { toast } from "sonner";
 import { LANGUAGES, normalizeLanguage } from "../config/languages";
+import { API_BASE_URL, SOCKET_URL } from "../config/api";
 
 export const Route = createFileRoute("/room")({
   head: () => ({
@@ -618,7 +619,7 @@ function LiveMeetingRoom() {
         const headers = {};
         if (savedPassword) headers["x-meeting-password"] = savedPassword;
 
-        const res = await fetch(`http://localhost:5000/api/meetings/room-info/${roomId}`, {
+        const res = await fetch(`${API_BASE_URL}/api/meetings/room-info/${roomId}`, {
           credentials: "include",
           headers,
         });
@@ -649,7 +650,7 @@ function LiveMeetingRoom() {
         setRoomInfo(data.meeting);
 
         // Call join endpoint to mark participant as joined & transition scheduled/upcoming -> live
-        const joinRes = await fetch("http://localhost:5000/api/meetings/join", {
+        const joinRes = await fetch(`${API_BASE_URL}/api/meetings/join`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
@@ -849,9 +850,10 @@ function LiveMeetingRoom() {
     const savedCredentials = sessionStorage.getItem(`lingualive-meeting-${roomId}`);
     const password = savedCredentials ? JSON.parse(savedCredentials).password : undefined;
 
-    const s = io("http://localhost:5000", {
+    const s = io(SOCKET_URL, {
       withCredentials: true,
       auth: { token },
+      transports: ["websocket", "polling"],
     });
     socketRef.current = s;
     setSocket(s);
@@ -1390,7 +1392,7 @@ function LiveMeetingRoom() {
 
   const handleLeaveOrEndMeeting = async () => {
     try {
-      const endpoint = role === "HOST" ? "http://localhost:5000/api/meetings/end" : "http://localhost:5000/api/meetings/end";
+      const endpoint = `${API_BASE_URL}/api/meetings/end`;
       await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1523,7 +1525,7 @@ function LiveMeetingRoom() {
     setIsVerifyingGate(true);
     setGateError("");
     try {
-      const res = await fetch("http://localhost:5000/api/meetings/verify", {
+      const res = await fetch(`${API_BASE_URL}/api/meetings/verify`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -1541,7 +1543,7 @@ function LiveMeetingRoom() {
       );
 
       // Join and mark attendance
-      const joinRes = await fetch("http://localhost:5000/api/meetings/join", {
+      const joinRes = await fetch(`${API_BASE_URL}/api/meetings/join`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
