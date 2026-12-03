@@ -16,6 +16,7 @@ function formatNotificationResponse(n) {
     meetingId: n.meetingId?.toString() || null,
     meetingCode: n.meetingCode || "",
     scheduledAt: n.scheduledAt ? n.scheduledAt.toISOString() : null,
+    metadata: n.metadata || {},
     read: n.read,
     createdAt: n.createdAt.toISOString(),
     updatedAt: n.updatedAt.toISOString(),

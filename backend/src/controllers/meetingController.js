@@ -3,13 +3,29 @@ import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import { Meeting } from "../models/Meeting.js";
 import { MeetingParticipant } from "../models/MeetingParticipant.js";
+import { MeetingReminder } from "../models/MeetingReminder.js";
 import { User } from "../models/User.js";
 import { Contact } from "../models/Contact.js";
+import { tryNormalizeLanguage } from "../config/languages.js";
 import { createAndSendNotification } from "../services/notificationService.js";
+import {
+  scheduleRemindersForMeeting,
+  cancelRemindersForMeeting,
+  rescheduleRemindersForMeeting,
+  markUserJoinedForReminders,
+  formatDateTimeInTimezone,
+} from "../services/reminderScheduler.js";
+
+const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:8080";
 
 function escapeRegex(text) {
   if (typeof text !== "string") return "";
   return text.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
+}
+
+function generateSecureMeetingCode() {
+  const randomCode = crypto.randomInt(100000000, 1000000000).toString();
+  return `${randomCode.slice(0, 3)}-${randomCode.slice(3, 6)}-${randomCode.slice(6)}`;
 }
 
 function generateMeetingPassword() {
@@ -22,241 +38,472 @@ function generateMeetingPassword() {
   return password;
 }
 
-function formatDate(d) {
+function normalizeLanguageInput(lang, fallback = "Telugu") {
+  if (!lang || typeof lang !== "string") return fallback;
+  const trimmed = lang.trim();
+  if (!trimmed) return fallback;
+  const matched = tryNormalizeLanguage(trimmed);
+  return matched ? matched.name : trimmed;
+}
+
+function formatDate(d, timezone = "UTC") {
   if (!d) return "";
   const dateObj = new Date(d);
   if (isNaN(dateObj.getTime())) return "";
-  return dateObj.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  try {
+    return dateObj.toLocaleDateString("en-US", {
+      timeZone: timezone || "UTC",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+  } catch {
+    return dateObj.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+  }
 }
 
-function formatTime(d) {
+function formatTime(d, timezone = "UTC") {
   if (!d) return "—";
   const dateObj = new Date(d);
   if (isNaN(dateObj.getTime())) return "—";
-  return dateObj.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true });
+  try {
+    return dateObj.toLocaleTimeString("en-US", {
+      timeZone: timezone || "UTC",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    });
+  } catch {
+    return dateObj.toLocaleTimeString("en-US", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    });
+  }
+}
+
+function buildMeetingLink(meetingId) {
+  return `${FRONTEND_URL}/room?id=${meetingId}`;
 }
 
 /**
- * Resolves participant inputs (User IDs, emails, contact IDs, names) to authenticated MongoDB User objects.
+ * Resolves participant inputs (User IDs, emails, contact IDs, names, or { identifier, listeningLanguage } objects)
+ * to authenticated MongoDB User records + desired listening languages, and tracks unregistered external emails.
  */
 async function resolveParticipants(hostUserId, participantsInput) {
   if (!Array.isArray(participantsInput) || participantsInput.length === 0) {
-    return [];
+    return { resolvedParticipants: [], externalEmails: [] };
   }
 
-  const resolvedUserMap = new Map();
+  // Map userId -> { user, listeningLanguage }
+  const resolvedMap = new Map();
+  const externalEmailSet = new Set();
+
+  // Preload host contacts to pick up contact-specific preferredLanguage when not explicitly overridden
+  const hostContacts = await Contact.find({ ownerId: hostUserId });
+  const contactLangByEmail = new Map();
+  for (const c of hostContacts) {
+    if (c.email && (c.preferredLanguage || c.preferredListeningLanguage)) {
+      contactLangByEmail.set(
+        c.email.toLowerCase().trim(),
+        c.preferredLanguage || c.preferredListeningLanguage
+      );
+    }
+  }
+
+  const addResolved = (userDoc, explicitLang = null) => {
+    if (!userDoc) return;
+    const uid = userDoc._id.toString();
+    if (uid === String(hostUserId)) return;
+
+    const emailKey = userDoc.email ? userDoc.email.toLowerCase().trim() : "";
+    const contactDefault = emailKey ? contactLangByEmail.get(emailKey) : null;
+    const finalLang = normalizeLanguageInput(
+      explicitLang || contactDefault || userDoc.listeningLanguage || "Telugu"
+    );
+
+    const existing = resolvedMap.get(uid);
+    resolvedMap.set(uid, {
+      user: userDoc,
+      listeningLanguage: explicitLang
+        ? finalLang
+        : existing?.listeningLanguage || finalLang,
+    });
+  };
 
   for (const item of participantsInput) {
     if (!item) continue;
 
-    if (typeof item === "string") {
-      const val = item.trim();
-      if (!val) continue;
+    let identifier = "";
+    let explicitLang = null;
 
-      // 1. If valid MongoDB ObjectId
-      if (mongoose.Types.ObjectId.isValid(val)) {
-        const u = await User.findById(val);
+    if (typeof item === "string") {
+      identifier = item.trim();
+    } else if (typeof item === "object") {
+      explicitLang = item.listeningLanguage || item.preferredLanguage || null;
+
+      if (item.userId && mongoose.Types.ObjectId.isValid(item.userId)) {
+        const u = await User.findById(item.userId);
         if (u) {
-          resolvedUserMap.set(u._id.toString(), u);
+          addResolved(u, explicitLang);
           continue;
         }
-
-        const c = await Contact.findById(val);
+      }
+      if (item.id && mongoose.Types.ObjectId.isValid(item.id)) {
+        const u = await User.findById(item.id);
+        if (u) {
+          addResolved(u, explicitLang);
+          continue;
+        }
+        const c = await Contact.findById(item.id);
         if (c && c.email) {
           const uByEmail = await User.findOne({ email: c.email.toLowerCase().trim() });
           if (uByEmail) {
-            resolvedUserMap.set(uByEmail._id.toString(), uByEmail);
-            continue;
+            addResolved(uByEmail, explicitLang || c.preferredLanguage);
+          } else {
+            externalEmailSet.add(c.email.toLowerCase().trim());
           }
-        }
-      }
-
-      // 2. If email address
-      if (val.includes("@")) {
-        const u = await User.findOne({ email: val.toLowerCase().trim() });
-        if (u) {
-          resolvedUserMap.set(u._id.toString(), u);
           continue;
         }
       }
-
-      // 3. If name / contact name
-      const escaped = escapeRegex(val);
-      const words = val.split(/\s+/).filter(Boolean).map(escapeRegex);
-
-      // Build search regexes: full match, substring match, and word matches
-      const nameRegexes = [
-        new RegExp(`^${escaped}$`, "i"),
-        new RegExp(escaped, "i"),
-        ...words.map((w) => new RegExp(w, "i")),
-      ];
-
-      // Search host contacts first
-      for (const rx of nameRegexes) {
-        const contactMatches = await Contact.find({
-          ownerId: hostUserId,
-          $or: [
-            { name: { $regex: rx } },
-            { email: { $regex: rx } },
-          ],
-        });
-        for (const c of contactMatches) {
-          if (c.email) {
-            const uByEmail = await User.findOne({ email: c.email.toLowerCase().trim() });
-            if (uByEmail) resolvedUserMap.set(uByEmail._id.toString(), uByEmail);
-          }
-        }
-      }
-
-      // Search User collection directly by name or email
-      for (const rx of nameRegexes) {
-        const userMatches = await User.find({
-          $or: [
-            { name: { $regex: rx } },
-            { email: { $regex: rx } },
-          ],
-        });
-        for (const u of userMatches) {
-          resolvedUserMap.set(u._id.toString(), u);
-        }
-      }
-    } else if (typeof item === "object") {
-      if (item.userId && mongoose.Types.ObjectId.isValid(item.userId)) {
-        const u = await User.findById(item.userId);
-        if (u) resolvedUserMap.set(u._id.toString(), u);
-      } else if (item.id && mongoose.Types.ObjectId.isValid(item.id)) {
-        const u = await User.findById(item.id);
-        if (u) resolvedUserMap.set(u._id.toString(), u);
-      } else if (item.contactId && mongoose.Types.ObjectId.isValid(item.contactId)) {
+      if (item.contactId && mongoose.Types.ObjectId.isValid(item.contactId)) {
         const c = await Contact.findById(item.contactId);
         if (c && c.email) {
           const uByEmail = await User.findOne({ email: c.email.toLowerCase().trim() });
-          if (uByEmail) resolvedUserMap.set(uByEmail._id.toString(), uByEmail);
+          if (uByEmail) {
+            addResolved(uByEmail, explicitLang || c.preferredLanguage);
+          } else {
+            externalEmailSet.add(c.email.toLowerCase().trim());
+          }
+          continue;
         }
-      } else if (item.email) {
-        const u = await User.findOne({ email: item.email.toLowerCase().trim() });
-        if (u) resolvedUserMap.set(u._id.toString(), u);
-      } else if (item.name) {
-        const escaped = escapeRegex(item.name);
-        const userMatches = await User.find({ name: { $regex: new RegExp(escaped, "i") } });
-        for (const u of userMatches) {
-          resolvedUserMap.set(u._id.toString(), u);
+      }
+      identifier = (item.email || item.identifier || item.name || "").trim();
+    }
+
+    if (!identifier) continue;
+
+    // 1. Valid ObjectId string
+    if (mongoose.Types.ObjectId.isValid(identifier)) {
+      const u = await User.findById(identifier);
+      if (u) {
+        addResolved(u, explicitLang);
+        continue;
+      }
+      const c = await Contact.findById(identifier);
+      if (c && c.email) {
+        const uByEmail = await User.findOne({ email: c.email.toLowerCase().trim() });
+        if (uByEmail) {
+          addResolved(uByEmail, explicitLang || c.preferredLanguage);
+        } else {
+          externalEmailSet.add(c.email.toLowerCase().trim());
         }
+        continue;
+      }
+    }
+
+    // 2. Email address lookup
+    if (identifier.includes("@")) {
+      const cleanEmail = identifier.toLowerCase().trim();
+      const u = await User.findOne({ email: cleanEmail });
+      if (u) {
+        addResolved(u, explicitLang);
+      } else {
+        externalEmailSet.add(cleanEmail);
+      }
+      continue;
+    }
+
+    // 3. Name / contact name lookup
+    const escaped = escapeRegex(identifier);
+    const exactRx = new RegExp(`^${escaped}$`, "i");
+    const partialRx = new RegExp(escaped, "i");
+
+    let foundMatch = false;
+
+    const contactMatches = await Contact.find({
+      ownerId: hostUserId,
+      $or: [{ name: { $regex: exactRx } }, { name: { $regex: partialRx } }],
+    });
+    for (const c of contactMatches) {
+      if (c.email) {
+        const uByEmail = await User.findOne({ email: c.email.toLowerCase().trim() });
+        if (uByEmail) {
+          addResolved(uByEmail, explicitLang || c.preferredLanguage);
+          foundMatch = true;
+        }
+      }
+    }
+
+    if (!foundMatch) {
+      const userMatches = await User.find({
+        $or: [{ name: { $regex: exactRx } }, { name: { $regex: partialRx } }],
+      }).limit(5);
+      for (const u of userMatches) {
+        addResolved(u, explicitLang);
       }
     }
   }
 
-  // Remove host user from recipient list
-  resolvedUserMap.delete(hostUserId.toString());
-
-  return Array.from(resolvedUserMap.values());
+  return {
+    resolvedParticipants: Array.from(resolvedMap.values()),
+    externalEmails: Array.from(externalEmailSet),
+  };
 }
 
 export async function createMeeting(req, res) {
+  let createdMeetingId = null;
+  let createdMeetingCode = null;
+
   try {
     if (!req.user) {
       res.status(401).json({ success: false, message: "Unauthorized" });
       return;
     }
 
-    const { name, description, participants = [] } = req.body;
+    const {
+      name,
+      description,
+      participants = [],
+      scheduledAt = null,
+      expectedDuration = 30,
+      timezone = "UTC",
+      password = "",
+      requirePassword,
+      autoGeneratePassword = false,
+      hostListeningLanguage = null,
+    } = req.body;
+
     if (!name || !name.trim()) {
       res.status(400).json({ success: false, message: "Meeting name is required" });
       return;
     }
 
-    const randomCode = Math.floor(100000000 + Math.random() * 900000000).toString();
-    const meetingId = `${randomCode.slice(0, 3)}-${randomCode.slice(3, 6)}-${randomCode.slice(6)}`;
-
-    // Generate secure random meeting password and hash it
-    const plainPassword = generateMeetingPassword();
-    const salt = await bcrypt.genSalt(10);
-    const meetingPasswordHash = await bcrypt.hash(plainPassword, salt);
-
-    // Resolve participant user records
-    console.log(`[Meeting] Creator: ${req.user._id} (${req.user.name})`);
-    console.log(`[Meeting] Raw participants input:`, participants);
-
-    const resolvedUsers = await resolveParticipants(req.user._id, participants);
-    console.log(`[Meeting] Resolved ${resolvedUsers.length} participant(s):`, resolvedUsers.map((u) => `${u._id} (${u.name} - ${u.email})`));
-    console.log(`[NOTIFY-1] Meeting created: pending persistence for ${name.trim()}`);
-    for (const invitedUser of resolvedUsers) {
-      console.log(`[NOTIFY-2] Invited participant resolved: ${invitedUser._id} (${invitedUser.name})`);
+    // Validate scheduledAt if supplied
+    let parsedScheduledAt = null;
+    if (scheduledAt !== null && scheduledAt !== undefined && scheduledAt !== "") {
+      parsedScheduledAt = new Date(scheduledAt);
+      if (Number.isNaN(parsedScheduledAt.getTime())) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid scheduled date or time.",
+        });
+      }
+      if (parsedScheduledAt.getTime() <= Date.now()) {
+        return res.status(400).json({
+          success: false,
+          message: "Scheduled date and time must be in the future.",
+        });
+      }
     }
 
-    const invitedParticipantIds = resolvedUsers.map((u) => u._id);
+    // Validate expected duration
+    const parsedDuration = Number(expectedDuration);
+    if (!Number.isFinite(parsedDuration) || parsedDuration < 5 || parsedDuration > 720) {
+      return res.status(400).json({
+        success: false,
+        message: "Expected duration must be between 5 and 720 minutes.",
+      });
+    }
+    const cleanDuration = Math.round(parsedDuration);
+    const cleanTimezone = typeof timezone === "string" && timezone.trim() ? timezone.trim() : "UTC";
+
+    // Handle optional meeting password securely (never store plain text)
+    let plainPassword = null;
+    let meetingPasswordHash = null;
+    let isPasswordProtected = false;
+
+    const trimmedCustomPass = typeof password === "string" ? password.trim() : "";
+    if (trimmedCustomPass) {
+      if (trimmedCustomPass.length < 4) {
+        return res.status(400).json({
+          success: false,
+          message: "Meeting password must be at least 4 characters long.",
+        });
+      }
+      plainPassword = trimmedCustomPass;
+      const salt = await bcrypt.genSalt(10);
+      meetingPasswordHash = await bcrypt.hash(plainPassword, salt);
+      isPasswordProtected = true;
+    } else if (
+      requirePassword === true ||
+      autoGeneratePassword === true ||
+      (!parsedScheduledAt && requirePassword !== false)
+    ) {
+      // Preserve instant-meeting auto-password when created via CreateMeetingModal,
+      // and support auto-generate toggle for scheduled meetings
+      plainPassword = generateMeetingPassword();
+      const salt = await bcrypt.genSalt(10);
+      meetingPasswordHash = await bcrypt.hash(plainPassword, salt);
+      isPasswordProtected = true;
+    }
+
+    // Ensure unique meeting code
+    let meetingId = generateSecureMeetingCode();
+    let collision = await Meeting.findOne({ meetingId }).select("_id");
+    if (collision) {
+      meetingId = generateSecureMeetingCode();
+    }
+
+    const { resolvedParticipants, externalEmails } = await resolveParticipants(
+      req.user._id,
+      participants
+    );
+
+    const invitedParticipantIds = resolvedParticipants.map((p) => p.user._id);
     const allParticipantIds = [req.user._id, ...invitedParticipantIds];
+
+    // Lifecycle: future scheduled meeting starts as "scheduled" (or "upcoming" if <= 30 min away)
+    let initialStatus = "upcoming";
+    if (parsedScheduledAt) {
+      const msUntilStart = parsedScheduledAt.getTime() - Date.now();
+      initialStatus = msUntilStart <= 30 * 60 * 1000 ? "upcoming" : "scheduled";
+    }
 
     const newMeeting = await Meeting.create({
       meetingId,
       name: name.trim(),
       description: (description || "").trim(),
       meetingPasswordHash,
+      isPasswordProtected,
       hostId: req.user._id,
       invitedParticipantIds,
       participantIds: allParticipantIds,
-      status: "upcoming",
+      externalInviteEmails: externalEmails,
+      status: initialStatus,
+      scheduledAt: parsedScheduledAt,
+      expectedDuration: cleanDuration,
+      timezone: cleanTimezone,
       startedAt: null,
       endedAt: null,
       duration: null,
     });
 
-    // Create participant entry for Host
+    createdMeetingId = newMeeting._id;
+    createdMeetingCode = newMeeting.meetingId;
+
+    const hostLang = normalizeLanguageInput(
+      hostListeningLanguage || req.user.listeningLanguage || "Telugu"
+    );
+
+    // Create participant entry for Host (NOT joined yet until they actually open the room)
     await MeetingParticipant.findOneAndUpdate(
       { userId: req.user._id, meetingId },
       {
-        userId: req.user._id,
-        meetingId,
-        listeningLanguage: req.user.listeningLanguage || "Telugu",
+        $set: {
+          userId: req.user._id,
+          meetingId,
+          listeningLanguage: hostLang,
+          role: "host",
+          invitationStatus: "host",
+          hasJoined: false,
+          joinedAt: null,
+          leftAt: null,
+        },
       },
       { upsert: true, setDefaultsOnInsert: true }
     );
 
-    // Handle invited participants: save records and dispatch real-time notifications
-    const io = req.app.get("io");
-    console.log(`[NOTIFY-5] Target user IDs: ${resolvedUsers.map((u) => u._id.toString()).join(",") || "none"}`);
-    for (const pUser of resolvedUsers) {
+    // Create participant entries for invited participants with their individual listening languages
+    for (const entry of resolvedParticipants) {
       await MeetingParticipant.findOneAndUpdate(
-        { userId: pUser._id, meetingId },
+        { userId: entry.user._id, meetingId },
         {
-          userId: pUser._id,
-          meetingId,
-          listeningLanguage: pUser.listeningLanguage || "Telugu",
+          $set: {
+            userId: entry.user._id,
+            meetingId,
+            listeningLanguage: entry.listeningLanguage,
+            role: "participant",
+            invitationStatus: "invited",
+            hasJoined: false,
+            joinedAt: null,
+            leftAt: null,
+          },
         },
         { upsert: true, setDefaultsOnInsert: true }
       );
-      console.log(`[NOTIFY-6] Target room: user:${pUser._id.toString()}`);
+    }
 
-      console.log(`[Notification] Creating notification for: ${pUser._id} (${pUser.name}) from host: ${req.user._id}`);
+    // Create persistent 5-minute reminders in MongoDB if scheduled for a future time
+    // (Must NOT send the reminder immediately!)
+    if (parsedScheduledAt) {
+      await scheduleRemindersForMeeting(newMeeting);
+    }
+
+    // Send immediate INVITATION notification to invited participants (showing scheduled date & time)
+    const io = req.app.get("io");
+    const hostDisplayName = req.user.name || "Host";
+    const formattedWhen = parsedScheduledAt
+      ? formatDateTimeInTimezone(parsedScheduledAt, cleanTimezone)
+      : null;
+
+    for (const entry of resolvedParticipants) {
+      const pUser = entry.user;
+      const inviteMessage = parsedScheduledAt
+        ? `${hostDisplayName} invited you to "${newMeeting.name}" on ${formattedWhen} (${cleanDuration} min). Meeting ID: ${newMeeting.meetingId}.`
+        : `${hostDisplayName} invited you to join "${newMeeting.name}". Meeting ID: ${newMeeting.meetingId}.`;
+
       await createAndSendNotification(io, {
         recipientId: pUser._id,
         senderId: req.user._id,
-        type: "MEETING_SCHEDULED",
-        title: "New Meeting Scheduled",
-        message: `TEST MEETING NOTIFICATION - ${new Date().toISOString()} | ${req.user.name || "Host"} scheduled "${newMeeting.name}" with you.`,
+        type: "MEETING_INVITATION",
+        title: parsedScheduledAt ? "Meeting Invitation" : "Live Meeting Invitation",
+        message: inviteMessage,
         meetingId: newMeeting._id,
         meetingCode: newMeeting.meetingId,
-        scheduledAt: newMeeting.startedAt || newMeeting.createdAt,
+        scheduledAt: newMeeting.scheduledAt || newMeeting.createdAt,
+        metadata: {
+          hostName: hostDisplayName,
+          meetingName: newMeeting.name,
+          durationMinutes: cleanDuration,
+          hasPassword: isPasswordProtected,
+          timezone: cleanTimezone,
+          listeningLanguage: entry.listeningLanguage,
+          joinUrl: buildMeetingLink(newMeeting.meetingId),
+        },
       });
     }
 
-    // Return plain-text password ONCE to authenticated host
+    // Return plain-text password ONCE to authenticated host (if password protected)
     res.status(201).json({
       success: true,
       meeting: {
         id: newMeeting._id.toString(),
         meetingId: newMeeting.meetingId,
         password: plainPassword,
+        isPasswordProtected,
         name: newMeeting.name,
         description: newMeeting.description,
         status: newMeeting.status,
-        meetingLink: `${process.env.FRONTEND_URL || "http://localhost:8080"}/room?id=${newMeeting.meetingId}`,
-        listeningLanguage: req.user.listeningLanguage || "Telugu",
-        invitedParticipantsCount: resolvedUsers.length,
+        scheduledAt: newMeeting.scheduledAt ? newMeeting.scheduledAt.toISOString() : null,
+        expectedDuration: newMeeting.expectedDuration,
+        timezone: newMeeting.timezone,
+        meetingLink: buildMeetingLink(newMeeting.meetingId),
+        listeningLanguage: hostLang,
+        invitedParticipantsCount: resolvedParticipants.length,
+        externalInviteEmails: externalEmails,
       },
     });
   } catch (error) {
     console.error("Error creating meeting:", error);
+    // Compensating rollback so we never leave a meeting without its reminders/participants
+    if (createdMeetingId || createdMeetingCode) {
+      try {
+        if (createdMeetingId) {
+          await Meeting.deleteOne({ _id: createdMeetingId });
+          await MeetingReminder.deleteMany({ meetingRef: createdMeetingId });
+        }
+        if (createdMeetingCode) {
+          await MeetingParticipant.deleteMany({ meetingId: createdMeetingCode });
+        }
+      } catch (rollbackErr) {
+        console.error("Error rolling back failed meeting creation:", rollbackErr);
+      }
+    }
     res.status(500).json({ success: false, message: "Error creating meeting" });
   }
 }
@@ -328,6 +575,9 @@ export async function verifyMeeting(req, res) {
       meetingId: cleanMeetingId,
       name: meeting.name,
       status: meeting.status,
+      scheduledAt: meeting.scheduledAt ? meeting.scheduledAt.toISOString() : null,
+      expectedDuration: meeting.expectedDuration || 30,
+      isPasswordProtected: Boolean(meeting.meetingPasswordHash),
       isAuthorized,
       isInvited: Boolean(isAuthorized && String(meeting.hostId) !== String(currentUserId)),
       message: "Meeting credentials verified.",
@@ -361,6 +611,7 @@ export async function joinMeeting(req, res) {
       return res.status(401).json({ success: false, message: "Authentication required to join meetings." });
     }
 
+    const isHost = String(meeting.hostId) === String(userId);
     const isAuthorized = isUserAuthorizedForMeeting(meeting, userId);
 
     // If meeting has password and user is NOT an authorized host/invited participant
@@ -382,6 +633,7 @@ export async function joinMeeting(req, res) {
       }
     }
 
+    // Meeting becomes live ONLY when host or authorized/verified participant actually joins
     if (meeting.status === "upcoming" || meeting.status === "scheduled") {
       meeting.status = "live";
       if (!meeting.startedAt) {
@@ -400,27 +652,39 @@ export async function joinMeeting(req, res) {
       meetingId: cleanMeetingId,
     });
 
-    const userLang = listeningLanguage || (req.user ? req.user.listeningLanguage : "Telugu") || "Telugu";
+    const userLang = normalizeLanguageInput(
+      listeningLanguage || participant?.listeningLanguage || req.user?.listeningLanguage || "Telugu"
+    );
 
     if (participant) {
       participant.listeningLanguage = userLang;
+      participant.hasJoined = true;
+      participant.invitationStatus = isHost ? "host" : "joined";
       participant.joinedAt = new Date();
+      participant.leftAt = null;
       await participant.save();
     } else {
       participant = await MeetingParticipant.create({
         userId,
         meetingId: cleanMeetingId,
         listeningLanguage: userLang,
+        role: isHost ? "host" : "participant",
+        invitationStatus: isHost ? "host" : "joined",
+        hasJoined: true,
         joinedAt: new Date(),
+        leftAt: null,
       });
     }
+
+    // Ensure a participant who has already joined does NOT receive the 5-min reminder
+    await markUserJoinedForReminders(meeting._id, userId);
 
     res.json({
       success: true,
       meetingId: cleanMeetingId,
       listeningLanguage: participant.listeningLanguage,
-      status: meeting ? meeting.status : "live",
-      isAuthorized,
+      status: meeting.status,
+      isAuthorized: true,
       message: "Ready to join. Speak naturally in any language.",
     });
   } catch (error) {
@@ -437,7 +701,10 @@ export async function getRoomInfo(req, res) {
     }
 
     const cleanId = meetingId.trim();
-    const meeting = await Meeting.findOne({ meetingId: cleanId }).populate("hostId", "name email profilePicture");
+    const meeting = await Meeting.findOne({ meetingId: cleanId }).populate(
+      "hostId",
+      "name email profilePicture"
+    );
 
     if (!meeting) {
       return res.status(404).json({ success: false, message: "Meeting not found" });
@@ -447,8 +714,39 @@ export async function getRoomInfo(req, res) {
     const meetingHostId = meeting.hostId ? String(meeting.hostId._id || meeting.hostId) : null;
     const isHost = Boolean(currentUserId && meetingHostId && currentUserId === meetingHostId);
     const isAuthorized = isUserAuthorizedForMeeting(meeting, currentUserId);
+    const isPasswordProtected = Boolean(meeting.meetingPasswordHash);
 
-    // Fetch participant list
+    // Optional password verification passed via header or query for guests opening link
+    let passwordVerified = false;
+    const suppliedPassword =
+      req.headers["x-meeting-password"] ||
+      (typeof req.query?.password === "string" ? req.query.password : "");
+    if (isPasswordProtected && !isAuthorized && suppliedPassword) {
+      passwordVerified = await bcrypt.compare(suppliedPassword.trim(), meeting.meetingPasswordHash);
+    }
+
+    const canViewPrivateDetails = !isPasswordProtected || isAuthorized || passwordVerified;
+
+    if (!canViewPrivateDetails) {
+      return res.json({
+        success: true,
+        role: "GUEST",
+        isHost: false,
+        isAuthorized: false,
+        requiresPassword: true,
+        meeting: {
+          meetingId: meeting.meetingId,
+          name: meeting.name,
+          status: meeting.status,
+          hostName: meeting.hostId?.name || "Host",
+          scheduledAt: meeting.scheduledAt ? meeting.scheduledAt.toISOString() : null,
+          expectedDuration: meeting.expectedDuration || 30,
+          isPasswordProtected: true,
+        },
+      });
+    }
+
+    // Fetch participant list (only when authorized/verified)
     const dbParticipants = await MeetingParticipant.find({ meetingId: cleanId }).populate(
       "userId",
       "name email profilePicture"
@@ -459,6 +757,9 @@ export async function getRoomInfo(req, res) {
       name: p.userId?.name || "Participant",
       email: p.userId?.email || "",
       listeningLanguage: p.listeningLanguage || "Telugu",
+      role: p.role || "participant",
+      invitationStatus: p.invitationStatus || "invited",
+      hasJoined: Boolean(p.hasJoined),
       joinedAt: p.joinedAt ? p.joinedAt.toISOString() : null,
     }));
 
@@ -466,18 +767,26 @@ export async function getRoomInfo(req, res) {
       success: true,
       role: isHost ? "HOST" : isAuthorized ? "PARTICIPANT" : "GUEST",
       isHost,
-      isAuthorized,
-      requiresPassword: Boolean(meeting.meetingPasswordHash && !isAuthorized),
+      isAuthorized: isAuthorized || passwordVerified,
+      requiresPassword: false,
       meeting: {
+        id: meeting._id.toString(),
         meetingId: meeting.meetingId,
         name: meeting.name,
         description: meeting.description,
         status: meeting.status,
         hostName: meeting.hostId?.name || "Host",
         hostEmail: meeting.hostId?.email || "",
-        startedAt: meeting.startedAt,
-        endedAt: meeting.endedAt,
-        createdAt: meeting.createdAt,
+        scheduledAt: meeting.scheduledAt ? meeting.scheduledAt.toISOString() : null,
+        expectedDuration: meeting.expectedDuration || 30,
+        timezone: meeting.timezone || "UTC",
+        isPasswordProtected,
+        meetingLink: buildMeetingLink(meeting.meetingId),
+        startedAt: meeting.startedAt ? meeting.startedAt.toISOString() : null,
+        endedAt: meeting.endedAt ? meeting.endedAt.toISOString() : null,
+        cancelledAt: meeting.cancelledAt ? meeting.cancelledAt.toISOString() : null,
+        rescheduledAt: meeting.rescheduledAt ? meeting.rescheduledAt.toISOString() : null,
+        createdAt: meeting.createdAt ? meeting.createdAt.toISOString() : null,
         duration: meeting.duration,
         participants: participantsList,
       },
@@ -493,7 +802,7 @@ export async function endMeeting(req, res) {
     const { meetingId } = req.body;
     if (meetingId) {
       const meeting = await Meeting.findOne({ meetingId: meetingId.trim() });
-      if (meeting && meeting.status !== "completed") {
+      if (meeting && meeting.status !== "completed" && meeting.status !== "cancelled") {
         if (req.user && String(meeting.hostId) !== String(req.user._id)) {
           return res.status(403).json({ success: false, message: "Only the meeting host can end the meeting" });
         }
@@ -510,6 +819,7 @@ export async function endMeeting(req, res) {
         meeting.duration = calculatedDurationMin;
 
         await meeting.save();
+        await cancelRemindersForMeeting(meeting._id, "meeting_completed");
       }
     }
     res.json({ success: true });
@@ -519,9 +829,183 @@ export async function endMeeting(req, res) {
   }
 }
 
+export async function rescheduleMeeting(req, res) {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: "Unauthorized" });
+    }
+
+    const rawId = req.params?.meetingId || req.body?.meetingId;
+    if (!rawId || !rawId.trim()) {
+      return res.status(400).json({ success: false, message: "Meeting ID is required." });
+    }
+
+    const cleanId = rawId.trim();
+    const meeting = await Meeting.findOne({ meetingId: cleanId });
+    if (!meeting) {
+      return res.status(404).json({ success: false, message: "Meeting not found." });
+    }
+
+    if (String(meeting.hostId) !== String(req.user._id)) {
+      return res.status(403).json({
+        success: false,
+        message: "Only the meeting host can reschedule this meeting.",
+      });
+    }
+
+    if (meeting.status === "completed" || meeting.status === "cancelled") {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot reschedule a ${meeting.status} meeting.`,
+      });
+    }
+
+    if (meeting.status === "live") {
+      return res.status(400).json({
+        success: false,
+        message: "Cannot reschedule a meeting that is currently live.",
+      });
+    }
+
+    const { scheduledAt, expectedDuration, timezone, name, description, passwordAction, password } = req.body;
+
+    if (!scheduledAt) {
+      return res.status(400).json({ success: false, message: "New scheduled date and time are required." });
+    }
+
+    const newScheduledAt = new Date(scheduledAt);
+    if (Number.isNaN(newScheduledAt.getTime())) {
+      return res.status(400).json({ success: false, message: "Invalid scheduled date or time." });
+    }
+
+    if (newScheduledAt.getTime() <= Date.now()) {
+      return res.status(400).json({
+        success: false,
+        message: "Rescheduled date and time must be in the future.",
+      });
+    }
+
+    if (expectedDuration !== undefined) {
+      const parsedDuration = Number(expectedDuration);
+      if (!Number.isFinite(parsedDuration) || parsedDuration < 5 || parsedDuration > 720) {
+        return res.status(400).json({
+          success: false,
+          message: "Expected duration must be between 5 and 720 minutes.",
+        });
+      }
+      meeting.expectedDuration = Math.round(parsedDuration);
+    }
+
+    if (typeof timezone === "string" && timezone.trim()) {
+      meeting.timezone = timezone.trim();
+    }
+    if (typeof name === "string" && name.trim()) {
+      meeting.name = name.trim();
+    }
+    if (typeof description === "string") {
+      meeting.description = description.trim();
+    }
+
+    // Optional password updates during reschedule
+    let newPlainPassword = null;
+    if (passwordAction === "remove") {
+      meeting.meetingPasswordHash = null;
+      meeting.isPasswordProtected = false;
+    } else if (passwordAction === "auto") {
+      newPlainPassword = generateMeetingPassword();
+      const salt = await bcrypt.genSalt(10);
+      meeting.meetingPasswordHash = await bcrypt.hash(newPlainPassword, salt);
+      meeting.isPasswordProtected = true;
+    } else if (passwordAction === "custom" && typeof password === "string" && password.trim()) {
+      if (password.trim().length < 4) {
+        return res.status(400).json({
+          success: false,
+          message: "Meeting password must be at least 4 characters long.",
+        });
+      }
+      newPlainPassword = password.trim();
+      const salt = await bcrypt.genSalt(10);
+      meeting.meetingPasswordHash = await bcrypt.hash(newPlainPassword, salt);
+      meeting.isPasswordProtected = true;
+    }
+
+    meeting.previousScheduledAt = meeting.scheduledAt;
+    meeting.scheduledAt = newScheduledAt;
+    meeting.rescheduledAt = new Date();
+    meeting.rescheduleCount = (meeting.rescheduleCount || 0) + 1;
+
+    const msUntilStart = newScheduledAt.getTime() - Date.now();
+    meeting.status = msUntilStart <= 30 * 60 * 1000 ? "upcoming" : "scheduled";
+
+    await meeting.save();
+
+    // Cancel old pending reminders and create new reminders for the updated time
+    await rescheduleRemindersForMeeting(meeting);
+
+    // Notify invited participants about the reschedule
+    const io = req.app.get("io");
+    const hostDisplayName = req.user.name || "Host";
+    const formattedWhen = formatDateTimeInTimezone(
+      meeting.scheduledAt,
+      meeting.timezone || "UTC"
+    );
+
+    const participantRecords = await MeetingParticipant.find({ meetingId: cleanId });
+    for (const p of participantRecords) {
+      if (String(p.userId) === String(req.user._id)) continue;
+      await createAndSendNotification(io, {
+        recipientId: p.userId,
+        senderId: req.user._id,
+        type: "MEETING_RESCHEDULED",
+        title: "Meeting Rescheduled",
+        message: `${hostDisplayName} rescheduled "${meeting.name}" to ${formattedWhen} (${meeting.expectedDuration || 30} min).`,
+        meetingId: meeting._id,
+        meetingCode: meeting.meetingId,
+        scheduledAt: meeting.scheduledAt,
+        metadata: {
+          hostName: hostDisplayName,
+          meetingName: meeting.name,
+          durationMinutes: meeting.expectedDuration || 30,
+          hasPassword: Boolean(meeting.meetingPasswordHash),
+          timezone: meeting.timezone || "UTC",
+          joinUrl: buildMeetingLink(meeting.meetingId),
+        },
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: "Meeting rescheduled and reminders updated.",
+      meeting: {
+        id: meeting._id.toString(),
+        meetingId: meeting.meetingId,
+        name: meeting.name,
+        description: meeting.description,
+        status: meeting.status,
+        scheduledAt: meeting.scheduledAt.toISOString(),
+        expectedDuration: meeting.expectedDuration,
+        timezone: meeting.timezone,
+        isPasswordProtected: Boolean(meeting.meetingPasswordHash),
+        password: newPlainPassword,
+        rescheduledAt: meeting.rescheduledAt.toISOString(),
+        rescheduleCount: meeting.rescheduleCount,
+        meetingLink: buildMeetingLink(meeting.meetingId),
+      },
+    });
+  } catch (error) {
+    console.error("Error rescheduling meeting:", error);
+    return res.status(500).json({ success: false, message: "Error rescheduling meeting" });
+  }
+}
+
 export async function cancelMeeting(req, res) {
   try {
-    const { meetingId } = req.body;
+    if (!req.user) {
+      res.status(401).json({ success: false, message: "Unauthorized" });
+      return;
+    }
+
+    const { meetingId, reason = "" } = req.body;
     if (!meetingId) {
       res.status(400).json({ success: false, message: "Meeting ID required" });
       return;
@@ -529,10 +1013,33 @@ export async function cancelMeeting(req, res) {
 
     const cleanId = meetingId.trim();
     const meeting = await Meeting.findOne({ meetingId: cleanId });
-    if (meeting) {
-      if (req.user && String(meeting.hostId) !== String(req.user._id)) {
-        return res.status(403).json({ success: false, message: "Only the meeting host can delete or cancel this meeting" });
-      }
+    if (!meeting) {
+      return res.status(404).json({ success: false, message: "Meeting not found" });
+    }
+
+    if (String(meeting.hostId) !== String(req.user._id)) {
+      return res.status(403).json({
+        success: false,
+        message: "Only the meeting host can cancel this meeting",
+      });
+    }
+
+    if (meeting.status === "completed") {
+      return res.status(400).json({
+        success: false,
+        message: "Completed meetings cannot be cancelled.",
+      });
+    }
+
+    if (meeting.status !== "cancelled") {
+      meeting.status = "cancelled";
+      meeting.cancelledAt = new Date();
+      meeting.cancelledBy = req.user._id;
+      meeting.cancellationReason = typeof reason === "string" ? reason.trim() : "";
+      await meeting.save();
+
+      // Cancel all pending 5-minute reminders immediately
+      await cancelRemindersForMeeting(meeting._id, "meeting_cancelled");
 
       const io = req.app.get("io");
       const participants = await MeetingParticipant.find({ meetingId: cleanId });
@@ -544,20 +1051,67 @@ export async function cancelMeeting(req, res) {
           senderId: req.user._id,
           type: "MEETING_CANCELLED",
           title: "Meeting Cancelled",
-          message: `The meeting "${meeting.name}" has been cancelled by the host.`,
+          message: `The meeting "${meeting.name}" scheduled for ${
+            meeting.scheduledAt
+              ? formatDateTimeInTimezone(meeting.scheduledAt, meeting.timezone || "UTC")
+              : "upcoming session"
+          } has been cancelled by the host.`,
           meetingId: meeting._id,
           meetingCode: meeting.meetingId,
+          scheduledAt: meeting.scheduledAt || null,
         });
       }
 
-      await Meeting.deleteOne({ meetingId: cleanId });
-      await MeetingParticipant.deleteMany({ meetingId: cleanId });
+      if (io) {
+        io.to(cleanId).emit("meeting-cancelled", {
+          meetingId: cleanId,
+          message: "This meeting has been cancelled by the host.",
+        });
+      }
     }
 
-    return res.json({ success: true, message: "Meeting permanently deleted" });
+    return res.json({
+      success: true,
+      message: "Meeting cancelled and pending reminders cleared.",
+    });
   } catch (error) {
-    console.error("Error cancelling/deleting meeting:", error);
-    res.status(500).json({ success: false, message: "Error deleting meeting" });
+    console.error("Error cancelling meeting:", error);
+    res.status(500).json({ success: false, message: "Error cancelling meeting" });
+  }
+}
+
+export async function deleteMeeting(req, res) {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: "Unauthorized" });
+    }
+
+    const cleanId = (req.params?.meetingId || req.body?.meetingId || "").trim();
+    if (!cleanId) {
+      return res.status(400).json({ success: false, message: "Meeting ID required" });
+    }
+
+    const meeting = await Meeting.findOne({ meetingId: cleanId });
+    if (!meeting) {
+      return res.status(404).json({ success: false, message: "Meeting not found" });
+    }
+
+    if (String(meeting.hostId) !== String(req.user._id)) {
+      return res.status(403).json({
+        success: false,
+        message: "Only the meeting host can delete this meeting",
+      });
+    }
+
+    await cancelRemindersForMeeting(meeting._id, "meeting_deleted");
+    await MeetingReminder.deleteMany({ meetingRef: meeting._id });
+    await MeetingParticipant.deleteMany({ meetingId: cleanId });
+    await Meeting.deleteOne({ _id: meeting._id });
+
+    return res.json({ success: true, message: "Meeting deleted permanently." });
+  } catch (error) {
+    console.error("Error deleting meeting:", error);
+    return res.status(500).json({ success: false, message: "Error deleting meeting" });
   }
 }
 
@@ -582,7 +1136,7 @@ export async function getMyMeetings(req, res) {
       ],
     })
       .populate("hostId", "name email profilePicture")
-      .sort({ createdAt: -1 });
+      .sort({ scheduledAt: -1, createdAt: -1 });
 
     const nowTime = Date.now();
 
@@ -594,39 +1148,62 @@ export async function getMyMeetings(req, res) {
         );
 
         let status = m.status || "upcoming";
-        if (status === "scheduled") status = "upcoming";
+        if (
+          status === "scheduled" &&
+          m.scheduledAt &&
+          m.scheduledAt.getTime() - nowTime <= 30 * 60 * 1000
+        ) {
+          status = "upcoming";
+        }
 
-        let dateDisplay = formatDate(m.createdAt);
-        let timeDisplay = "—";
-        let durationDisplay = "—";
-        let durationLabel = "";
+        const tz = m.timezone || "UTC";
+        let dateDisplay = formatDate(m.scheduledAt || m.createdAt, tz);
+        let timeDisplay = m.scheduledAt ? formatTime(m.scheduledAt, tz) : "—";
+        let durationDisplay = m.expectedDuration ? `${m.expectedDuration} min` : "—";
+        let durationLabel = m.expectedDuration ? "Expected" : "";
         let elapsedMinutes = 0;
 
         if (status === "live") {
           const startObj = m.startedAt || m.createdAt;
-          dateDisplay = formatDate(startObj);
-          timeDisplay = `Started ${formatTime(startObj)}`;
+          dateDisplay = formatDate(startObj, tz);
+          timeDisplay = `Started ${formatTime(startObj, tz)}`;
           elapsedMinutes = Math.max(1, Math.floor((nowTime - new Date(startObj).getTime()) / (1000 * 60)));
           durationDisplay = `Elapsed: ${elapsedMinutes} min`;
           durationLabel = "Live";
         } else if (status === "completed") {
           const startObj = m.startedAt || m.createdAt;
           const endObj = m.endedAt || m.updatedAt || new Date();
-          dateDisplay = formatDate(endObj);
-          timeDisplay = `Ended ${formatTime(endObj)}`;
+          dateDisplay = formatDate(endObj, tz);
+          timeDisplay = `Ended ${formatTime(endObj, tz)}`;
 
           let actualMin = m.duration;
           if (!actualMin && startObj && endObj) {
-            actualMin = Math.max(1, Math.round((new Date(endObj).getTime() - new Date(startObj).getTime()) / (1000 * 60)));
+            actualMin = Math.max(
+              1,
+              Math.round((new Date(endObj).getTime() - new Date(startObj).getTime()) / (1000 * 60))
+            );
           }
           durationDisplay = `${actualMin || 1} min`;
           durationLabel = "Actual";
+        } else if (status === "cancelled") {
+          const refDate = m.scheduledAt || m.cancelledAt || m.createdAt;
+          dateDisplay = formatDate(refDate, tz);
+          timeDisplay = m.scheduledAt ? formatTime(m.scheduledAt, tz) : "Cancelled";
+          durationDisplay = m.expectedDuration ? `${m.expectedDuration} min` : "—";
+          durationLabel = "Cancelled";
         } else {
-          // Upcoming
-          dateDisplay = formatDate(m.createdAt);
-          timeDisplay = "—";
-          durationDisplay = "—";
-          durationLabel = "";
+          // Scheduled or Upcoming
+          if (m.scheduledAt) {
+            dateDisplay = formatDate(m.scheduledAt, tz);
+            timeDisplay = formatTime(m.scheduledAt, tz);
+            durationDisplay = `${m.expectedDuration || 30} min`;
+            durationLabel = "Expected";
+          } else {
+            dateDisplay = formatDate(m.createdAt, tz);
+            timeDisplay = "Instant";
+            durationDisplay = m.expectedDuration ? `${m.expectedDuration} min` : "—";
+            durationLabel = m.expectedDuration ? "Expected" : "";
+          }
         }
 
         const isHost = String(m.hostId?._id || m.hostId) === String(req.user._id);
@@ -643,6 +1220,10 @@ export async function getMyMeetings(req, res) {
             email: u?.email || "",
             listeningLanguage: p.listeningLanguage || "Telugu",
             profilePicture: u?.profilePicture || "",
+            role: p.role || "participant",
+            invitationStatus: p.invitationStatus || "invited",
+            hasJoined: Boolean(p.hasJoined),
+            joinedAt: p.joinedAt ? p.joinedAt.toISOString() : null,
           };
         });
 
@@ -651,16 +1232,26 @@ export async function getMyMeetings(req, res) {
           meetingId: m.meetingId,
           name: m.name,
           description: m.description,
-          status: status,
+          status,
           date: dateDisplay,
           time: timeDisplay,
           duration: durationDisplay,
-          durationLabel: durationLabel,
-          elapsedMinutes: elapsedMinutes,
+          durationLabel,
+          elapsedMinutes,
+          scheduledAt: m.scheduledAt ? m.scheduledAt.toISOString() : null,
+          expectedDuration: m.expectedDuration || 30,
+          timezone: tz,
+          isPasswordProtected: Boolean(m.meetingPasswordHash),
+          meetingLink: buildMeetingLink(m.meetingId),
           startedAt: m.startedAt ? m.startedAt.toISOString() : null,
           endedAt: m.endedAt ? m.endedAt.toISOString() : null,
+          cancelledAt: m.cancelledAt ? m.cancelledAt.toISOString() : null,
+          rescheduledAt: m.rescheduledAt ? m.rescheduledAt.toISOString() : null,
+          rescheduleCount: m.rescheduleCount || 0,
           createdAt: m.createdAt ? m.createdAt.toISOString() : null,
           participants: participantsList,
+          externalInviteEmails: m.externalInviteEmails || [],
+          hostId: m.hostId?._id?.toString() || m.hostId?.toString() || null,
           hostName,
           hostEmail,
           isHost,

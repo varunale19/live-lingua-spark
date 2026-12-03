@@ -199,15 +199,43 @@ export const AuthProvider = ({ children }) => {
       });
 
       const data = await res.json();
+
+      if (res.ok && data.success) {
+        return {
+          success: true,
+          message: data.message || "If an account exists with this email, password reset instructions will be sent.",
+          devResetUrl: data.devResetUrl || null,
+        };
+      }
       return {
-        success: true,
-        message: data.message || "If an account exists with this email, password reset instructions will be sent.",
+        success: false,
+        message: data.message || "Unable to send reset instructions right now. Please try again.",
       };
     } catch (error) {
       return {
-        success: true,
-        message: "If an account exists with this email, password reset instructions will be sent.",
+        success: false,
+        message: "Network error. Please check your connection and try again.",
       };
+    }
+  };
+
+  const resetPassword = async (token, password) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/reset-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ token, password }),
+      });
+
+      const data = await res.json();
+
+      if (res.ok && data.success) {
+        return { success: true, message: data.message || "Password updated successfully." };
+      }
+      return { success: false, message: data.message || "Password reset failed. The link may be invalid or expired." };
+    } catch (error) {
+      return { success: false, message: "Network error. Please check your connection and try again." };
     }
   };
 
@@ -228,6 +256,7 @@ export const AuthProvider = ({ children }) => {
         register,
         logout,
         forgotPassword,
+        resetPassword,
         checkAuthStatus,
         updateUser,
       }}

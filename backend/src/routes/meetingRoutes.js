@@ -5,6 +5,8 @@ import {
   joinMeeting,
   endMeeting,
   cancelMeeting,
+  rescheduleMeeting,
+  deleteMeeting,
   getMyMeetings,
   getRoomInfo,
 } from "../controllers/meetingController.js";
@@ -22,7 +24,11 @@ router.post("/create", createMeeting);
 router.post("/join", joinMeeting);
 router.post("/end", endMeeting);
 router.post("/cancel", cancelMeeting);
+router.post("/reschedule", rescheduleMeeting);
+router.patch("/:meetingId/reschedule", rescheduleMeeting);
 router.get("/room-info/:meetingId", getRoomInfo);
+router.get("/:meetingId", getRoomInfo);
+router.delete("/:meetingId", deleteMeeting);
 router.get("/", getMyMeetings);
 
 export default router;

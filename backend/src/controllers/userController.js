@@ -1,5 +1,5 @@
 import { User } from "../models/User.js";
-import { getAllLanguages, normalizeLanguage } from "../config/languages.js";
+import { getAllLanguages, tryNormalizeLanguage } from "../config/languages.js";
 
 export async function getLanguages(req, res) {
   try {
@@ -19,11 +19,13 @@ export async function getListeningLanguage(req, res) {
       res.status(401).json({ success: false, message: "Unauthorized" });
       return;
     }
-    const langObj = normalizeLanguage(req.user.listeningLanguage);
+    const langObj = req.user.listeningLanguage
+      ? tryNormalizeLanguage(req.user.listeningLanguage)
+      : null;
     res.json({
       success: true,
-      listeningLanguage: langObj.name,
-      languageCode: langObj.code,
+      listeningLanguage: langObj?.name || req.user.listeningLanguage || "",
+      languageCode: langObj?.code || "",
       language: langObj,
     });
   } catch (error) {
@@ -44,7 +46,14 @@ export async function updateListeningLanguage(req, res) {
       return;
     }
 
-    const langObj = normalizeLanguage(listeningLanguage);
+    const langObj = tryNormalizeLanguage(listeningLanguage);
+    if (!langObj) {
+      res.status(400).json({
+        success: false,
+        message: `Unsupported listening language: ${listeningLanguage}`,
+      });
+      return;
+    }
 
     const updatedUser = await User.findByIdAndUpdate(
       req.user._id,

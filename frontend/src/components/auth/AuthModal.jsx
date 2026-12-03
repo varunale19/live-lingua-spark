@@ -25,12 +25,14 @@ export const AuthModal = () => {
 
   const [error, setError] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
+  const [devResetUrl, setDevResetUrl] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
   useEffect(() => {
     setError(authError || null);
     setSuccessMsg(null);
+    setDevResetUrl(null);
     setName("");
     setEmail("");
     setPassword("");
@@ -65,7 +67,15 @@ export const AuthModal = () => {
       setIsSubmitting(true);
       const res = await forgotPassword(email);
       setIsSubmitting(false);
-      setSuccessMsg(res.message);
+      if (res.success) {
+        setSuccessMsg(res.message);
+        // Dev-only: backend returns a reset link when SMTP isn't configured.
+        if (res.devResetUrl) {
+          setDevResetUrl(res.devResetUrl);
+        }
+      } else {
+        setError(res.message || "Unable to send reset instructions right now.");
+      }
       return;
     }
 
@@ -83,7 +93,17 @@ export const AuthModal = () => {
       setIsSubmitting(false);
 
       if (res.success) {
-        navigate({ to: "/dashboard" });
+        let redirectTarget = null;
+        try {
+          redirectTarget = sessionStorage.getItem("lingualive-post-auth-redirect");
+          if (redirectTarget) sessionStorage.removeItem("lingualive-post-auth-redirect");
+        } catch {}
+        if (redirectTarget && redirectTarget.startsWith("/room")) {
+          const url = new URL(redirectTarget, window.location.origin);
+          navigate({ to: "/room", search: { id: url.searchParams.get("id") || undefined } });
+        } else {
+          navigate({ to: "/dashboard" });
+        }
       } else {
         setError(res.message || "Invalid credentials. Please try again.");
       }
@@ -113,7 +133,17 @@ export const AuthModal = () => {
       setIsSubmitting(false);
 
       if (res.success) {
-        navigate({ to: "/dashboard" });
+        let redirectTarget = null;
+        try {
+          redirectTarget = sessionStorage.getItem("lingualive-post-auth-redirect");
+          if (redirectTarget) sessionStorage.removeItem("lingualive-post-auth-redirect");
+        } catch {}
+        if (redirectTarget && redirectTarget.startsWith("/room")) {
+          const url = new URL(redirectTarget, window.location.origin);
+          navigate({ to: "/room", search: { id: url.searchParams.get("id") || undefined } });
+        } else {
+          navigate({ to: "/dashboard" });
+        }
       } else {
         setError(res.message || "Registration failed. Email may already be registered.");
       }
@@ -191,6 +221,18 @@ export const AuthModal = () => {
           <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/90 p-3.5 text-xs text-emerald-800">
             <CheckCircle2 size={16} className="shrink-0 text-emerald-600 mt-0.5" />
             <span className="leading-relaxed font-medium">{successMsg}</span>
+          </div>
+        )}
+
+        {devResetUrl && (
+          <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-800">
+            <p className="font-bold mb-1">Dev mode (no SMTP configured):</p>
+            <a
+              href={devResetUrl}
+              className="font-semibold text-blue-600 hover:underline break-all"
+            >
+              {devResetUrl}
+            </a>
           </div>
         )}
 

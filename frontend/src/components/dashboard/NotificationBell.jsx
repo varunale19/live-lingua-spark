@@ -8,9 +8,10 @@ import {
   Calendar,
   XCircle,
   Users,
-  Copy,
   ArrowRight,
   Sparkles,
+  AlarmClock,
+  CalendarClock,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "@tanstack/react-router";
@@ -138,15 +139,16 @@ export const NotificationBell = ({ onSelectMeeting }) => {
       // Show toast notification
       toast.info(newNotif.title || "New Notification", {
         description: newNotif.message,
-        duration: 6000,
-        action: newNotif.meetingCode
-          ? {
-              label: "Join Meeting",
-              onClick: () => {
-                navigate({ to: "/room", search: { id: newNotif.meetingCode } });
-              },
-            }
-          : undefined,
+        duration: 7000,
+        action:
+          newNotif.meetingCode && newNotif.type !== "MEETING_CANCELLED"
+            ? {
+                label: "Join Meeting",
+                onClick: () => {
+                  navigate({ to: "/room", search: { id: newNotif.meetingCode } });
+                },
+              }
+            : undefined,
       });
     };
 
@@ -237,7 +239,7 @@ export const NotificationBell = ({ onSelectMeeting }) => {
     if (!notif.read) {
       handleMarkAsRead(notif.id);
     }
-    if (notif.meetingCode) {
+    if (notif.meetingCode && notif.type !== "MEETING_CANCELLED") {
       setIsOpen(false);
       navigate({ to: "/room", search: { id: notif.meetingCode } });
     }
@@ -245,6 +247,11 @@ export const NotificationBell = ({ onSelectMeeting }) => {
 
   const getIcon = (type) => {
     switch (type) {
+      case "MEETING_REMINDER":
+        return <AlarmClock size={16} className="text-amber-600" />;
+      case "MEETING_RESCHEDULED":
+      case "MEETING_UPDATED":
+        return <CalendarClock size={16} className="text-indigo-600" />;
       case "MEETING_SCHEDULED":
       case "MEETING_INVITATION":
         return <Video size={16} className="text-blue-600" />;
@@ -254,6 +261,24 @@ export const NotificationBell = ({ onSelectMeeting }) => {
         return <Users size={16} className="text-purple-600" />;
       default:
         return <Calendar size={16} className="text-indigo-600" />;
+    }
+  };
+
+  const formatLocalScheduledAt = (iso) => {
+    if (!iso) return null;
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return null;
+    try {
+      return new Intl.DateTimeFormat("en-US", {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+        timeZoneName: "short",
+      }).format(d);
+    } catch {
+      return d.toLocaleString();
     }
   };
 
@@ -350,9 +375,16 @@ export const NotificationBell = ({ onSelectMeeting }) => {
                       </span>
                     </div>
 
-                    <p className="text-[12px] text-slate-600 leading-snug break-words line-clamp-2">
+                    <p className="text-[12px] text-slate-600 leading-snug break-words line-clamp-3">
                       {n.message}
                     </p>
+
+                    {n.scheduledAt && n.type !== "MEETING_CANCELLED" && (
+                      <div className="mt-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700">
+                        <Calendar size={11} className="shrink-0" />
+                        <span>{formatLocalScheduledAt(n.scheduledAt)}</span>
+                      </div>
+                    )}
 
                     {n.meetingCode && (
                       <div className="mt-2 flex items-center gap-2">
@@ -360,9 +392,11 @@ export const NotificationBell = ({ onSelectMeeting }) => {
                           <Video size={11} className="text-blue-600" />
                           {n.meetingCode}
                         </span>
-                        <span className="text-[10px] text-blue-600 font-semibold flex items-center gap-0.5 group-hover:underline">
-                          Join Meeting <ArrowRight size={10} />
-                        </span>
+                        {n.type !== "MEETING_CANCELLED" && (
+                          <span className="text-[10px] text-blue-600 font-semibold flex items-center gap-0.5 group-hover:underline">
+                            Join Meeting <ArrowRight size={10} />
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>

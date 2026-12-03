@@ -20,6 +20,7 @@ const notificationSchema = new mongoose.Schema(
         "MEETING_INVITATION",
         "MEETING_CANCELLED",
         "MEETING_UPDATED",
+        "MEETING_RESCHEDULED",
         "MEETING_REMINDER",
         "CONTACT_REQUEST",
       ],
@@ -49,6 +50,10 @@ const notificationSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    metadata: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
     read: {
       type: Boolean,
       default: false,
@@ -62,5 +67,6 @@ const notificationSchema = new mongoose.Schema(
 
 // Compound index for querying user notifications ordered by date
 notificationSchema.index({ recipientId: 1, read: 1, createdAt: -1 });
+notificationSchema.index({ recipientId: 1, meetingId: 1, type: 1 });
 
 export const Notification = mongoose.model("Notification", notificationSchema);

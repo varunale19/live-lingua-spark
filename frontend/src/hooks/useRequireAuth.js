@@ -20,6 +20,14 @@ export function useRequireAuth() {
 
   useEffect(() => {
     if (!loading && !user) {
+      if (typeof window !== "undefined" && window.location.pathname.startsWith("/room")) {
+        try {
+          sessionStorage.setItem(
+            "lingualive-post-auth-redirect",
+            window.location.pathname + window.location.search
+          );
+        } catch {}
+      }
       navigate({ to: "/" });
       openAuthModal("login");
     }

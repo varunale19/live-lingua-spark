@@ -1,5 +1,7 @@
 import jwt from "jsonwebtoken";
+import crypto from "crypto";
 import { User } from "../models/User.js";
+import { sendPasswordResetEmail } from "../services/emailService.js";
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
@@ -36,7 +38,6 @@ export async function register(req, res) {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
-      maxAge: 7 * 24 * 60 * 60 * 1000,
       path: "/",
     });
 
@@ -81,7 +82,6 @@ export async function login(req, res) {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
-      maxAge: 7 * 24 * 60 * 60 * 1000,
       path: "/",
     });
 
@@ -149,11 +149,103 @@ export async function changePassword(req, res) {
   }
 }
 
+const GENERIC_RESET_MESSAGE =
+  "If an account exists with this email, password reset instructions will be sent.";
+
+function hashResetToken(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
 export async function forgotPassword(req, res) {
-  res.json({
-    success: true,
-    message: "If an account exists with this email, password reset instructions will be sent.",
-  });
+  try {
+    const { email } = req.body || {};
+    if (!email || typeof email !== "string") {
+      return res.status(400).json({ success: false, message: "Please provide a valid email address." });
+    }
+
+    const normalizedEmail = email.toLowerCase().trim();
+    const user = await User.findOne({ email: normalizedEmail });
+
+    // Account-enumeration protection: identical response whether or not the
+    // account exists. Only real accounts trigger token generation + email.
+    if (!user) {
+      return res.json({ success: true, message: GENERIC_RESET_MESSAGE });
+    }
+
+    // Generate a cryptographically secure, single-use token. Only its
+    // SHA-256 hash is stored — the raw token exists only in the email link.
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    user.passwordResetToken = hashResetToken(rawToken);
+    user.passwordResetExpires = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+    await user.save();
+
+    const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:8080").replace(/\/$/, "");
+    const resetUrl = `${frontendUrl}/reset-password?token=${rawToken}`;
+
+    const result = await sendPasswordResetEmail({ to: user.email, resetUrl });
+
+    if (!result.sent) {
+      // Clear the token so a failed send doesn't leave a usable reset link.
+      user.passwordResetToken = undefined;
+      user.passwordResetExpires = undefined;
+      await user.save();
+      console.error("[Auth] Password reset email failed for an existing account.");
+      return res.status(500).json({
+        success: false,
+        message: "Unable to send the reset email right now. Please try again later.",
+      });
+    }
+
+    const response = { success: true, message: GENERIC_RESET_MESSAGE };
+    // Dev-only convenience: lets local testing complete without SMTP.
+    // Never included in production responses.
+    if (result.devResetUrl && process.env.NODE_ENV !== "production") {
+      response.devResetUrl = result.devResetUrl;
+    }
+    return res.json(response);
+  } catch (error) {
+    console.error("[Auth] forgotPassword error:", error.message);
+    return res.status(500).json({ success: false, message: "Something went wrong. Please try again." });
+  }
+}
+
+export async function resetPassword(req, res) {
+  try {
+    const { token, password } = req.body || {};
+
+    if (!token || typeof token !== "string") {
+      return res.status(400).json({ success: false, message: "Invalid or missing reset token." });
+    }
+    if (!password || typeof password !== "string" || password.length < 8) {
+      return res.status(400).json({ success: false, message: "Password must be at least 8 characters." });
+    }
+
+    const tokenHash = hashResetToken(token);
+    const user = await User.findOne({
+      passwordResetToken: tokenHash,
+      passwordResetExpires: { $gt: new Date() },
+    }).select("+passwordResetToken +passwordResetExpires +password");
+
+    if (!user) {
+      return res.status(400).json({
+        success: false,
+        message: "This reset link is invalid or has expired. Please request a new one.",
+      });
+    }
+
+    // Set the new password — the pre-save hook bcrypt-hashes it automatically.
+    // Clearing the token fields makes the link single-use.
+    user.password = password;
+    user.passwordResetToken = undefined;
+    user.passwordResetExpires = undefined;
+    await user.save();
+
+    console.log(`[Auth] Password reset completed for user ${user._id}`);
+    return res.json({ success: true, message: "Password updated successfully. You can now sign in." });
+  } catch (error) {
+    console.error("[Auth] resetPassword error:", error.message);
+    return res.status(500).json({ success: false, message: "Something went wrong. Please try again." });
+  }
 }
 
 export async function googleAuthInit(req, res) {
@@ -302,7 +394,8 @@ export async function googleAuthCallback(req, res) {
     res.cookie("token", token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
-      maxAge: 7 * 24 * 60 * 60 * 1000,
+      sameSite: "lax",
+      path: "/",
     });
 
     console.log("[Google OAuth] Login successful");

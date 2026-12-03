@@ -6,7 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import { useRequireAuth } from "../hooks/useRequireAuth";
 import { DashboardLayout } from "../components/dashboard/DashboardLayout";
 import { NotificationBell } from "../components/dashboard/NotificationBell";
-import { LANGUAGES, normalizeLanguage } from "../config/languages";
+import { LANGUAGES, normalizeLanguage, filterLanguages } from "../config/languages";
 
 export const Route = createFileRoute("/language-preferences")({
   head: () => ({
@@ -37,15 +37,7 @@ function LanguagePreferencesPage() {
   }, [selectedLanguage]);
 
   const filteredLanguages = useMemo(() => {
-    return LANGUAGES.filter((l) => {
-      const matchesSearch =
-        l.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        l.nativeName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        l.code.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchesRegion =
-        selectedRegion === "All" || l.region.toLowerCase() === selectedRegion.toLowerCase();
-      return matchesSearch && matchesRegion;
-    });
+    return filterLanguages(LANGUAGES, searchQuery, selectedRegion);
   }, [searchQuery, selectedRegion]);
 
   const handleSelect = async (langObj) => {
@@ -291,8 +283,17 @@ function LanguagePreferencesPage() {
           {filteredLanguages.length === 0 && (
             <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-slate-500">
               <Globe size={32} className="mx-auto text-slate-400 mb-2" />
-              <p className="text-sm font-semibold">No languages matched "{searchQuery}"</p>
-              <p className="text-xs text-slate-400 mt-1">Try searching by English name, native script, or code.</p>
+              <p className="text-sm font-bold text-slate-700">No languages found</p>
+              <p className="text-xs text-slate-500 mt-1">Try searching with another language name or code.</p>
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="mt-3.5 inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 bg-blue-50 border border-blue-200 px-3.5 py-1.5 rounded-xl hover:bg-blue-100 transition-colors cursor-pointer"
+                >
+                  Clear search
+                </button>
+              )}
             </div>
           )}
         </div>

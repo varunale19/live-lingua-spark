@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { X, Link2, Sparkles, CheckCircle2, Key, Eye, EyeOff, AlertCircle, Search } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../../context/AuthContext";
-import { LANGUAGES, normalizeLanguage } from "../../config/languages";
+import { LANGUAGES, normalizeLanguage, filterLanguages } from "../../config/languages";
 
 export const JoinMeetingModal = ({
   isOpen,
@@ -33,14 +33,7 @@ export const JoinMeetingModal = ({
   }, [initialMeetingId, initialPassword, isOpen]);
 
   const filteredModalLanguages = useMemo(() => {
-    if (!langSearch.trim()) return LANGUAGES;
-    const q = langSearch.toLowerCase().trim();
-    return LANGUAGES.filter(
-      (l) =>
-        l.name.toLowerCase().includes(q) ||
-        l.nativeName.toLowerCase().includes(q) ||
-        l.code.toLowerCase().includes(q)
-    );
+    return filterLanguages(LANGUAGES, langSearch, "All");
   }, [langSearch]);
 
   if (!isOpen) return null;

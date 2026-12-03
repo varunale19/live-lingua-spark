@@ -123,10 +123,6 @@ function Dashboard() {
       toast.error("Please enter a Meeting ID");
       return;
     }
-    if (!joinPasswordInput.trim()) {
-      toast.error("Please enter the Meeting Password");
-      return;
-    }
 
     setIsVerifyingJoin(true);
     try {
@@ -311,8 +307,7 @@ function Dashboard() {
               <div className="relative">
                 <input
                   type={showJoinPassword ? "text" : "password"}
-                  required
-                  placeholder="Meeting Password"
+                  placeholder="Meeting Password (optional if open or invited)"
                   value={joinPasswordInput}
                   onChange={(e) => setJoinPasswordInput(e.target.value)}
                   className="w-full rounded-2xl border border-slate-200 bg-white py-3 pl-4 pr-11 text-xs sm:text-sm font-medium text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 transition-all shadow-xs font-mono"

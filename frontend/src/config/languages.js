@@ -13,9 +13,10 @@ export const LANGUAGES = [
     region: "Indian",
     deepgramCode: "te",
     geminiName: "Telugu",
-    elevenLabsCode: null,
+    elevenLabsCode: "te",
+    elevenLabsModel: "eleven_v3",
     bhashiniCode: "te",
-    ttsProvider: "bhashini",
+    ttsProvider: "elevenlabs",
     sttSupported: true,
     translationSupported: true,
     ttsSupported: true,
@@ -29,6 +30,7 @@ export const LANGUAGES = [
     deepgramCode: "hi",
     geminiName: "Hindi",
     elevenLabsCode: "hi",
+    elevenLabsModel: "eleven_multilingual_v2",
     bhashiniCode: "hi",
     ttsProvider: "elevenlabs",
     sttSupported: true,
@@ -44,6 +46,7 @@ export const LANGUAGES = [
     deepgramCode: "ta",
     geminiName: "Tamil",
     elevenLabsCode: "ta",
+    elevenLabsModel: "eleven_multilingual_v2",
     bhashiniCode: "ta",
     ttsProvider: "elevenlabs",
     sttSupported: true,
@@ -58,9 +61,10 @@ export const LANGUAGES = [
     region: "Indian",
     deepgramCode: "kn",
     geminiName: "Kannada",
-    elevenLabsCode: null,
+    elevenLabsCode: "kn",
+    elevenLabsModel: "eleven_v3",
     bhashiniCode: "kn",
-    ttsProvider: "bhashini",
+    ttsProvider: "elevenlabs",
     sttSupported: true,
     translationSupported: true,
     ttsSupported: true,
@@ -73,9 +77,10 @@ export const LANGUAGES = [
     region: "Indian",
     deepgramCode: "ml",
     geminiName: "Malayalam",
-    elevenLabsCode: null,
+    elevenLabsCode: "ml",
+    elevenLabsModel: "eleven_v3",
     bhashiniCode: "ml",
-    ttsProvider: "bhashini",
+    ttsProvider: "elevenlabs",
     sttSupported: true,
     translationSupported: true,
     ttsSupported: true,
@@ -88,9 +93,10 @@ export const LANGUAGES = [
     region: "Indian",
     deepgramCode: "bn",
     geminiName: "Bengali",
-    elevenLabsCode: null,
+    elevenLabsCode: "bn",
+    elevenLabsModel: "eleven_v3",
     bhashiniCode: "bn",
-    ttsProvider: "bhashini",
+    ttsProvider: "elevenlabs",
     sttSupported: true,
     translationSupported: true,
     ttsSupported: true,
@@ -103,9 +109,10 @@ export const LANGUAGES = [
     region: "Indian",
     deepgramCode: "mr",
     geminiName: "Marathi",
-    elevenLabsCode: null,
+    elevenLabsCode: "mr",
+    elevenLabsModel: "eleven_v3",
     bhashiniCode: "mr",
-    ttsProvider: "bhashini",
+    ttsProvider: "elevenlabs",
     sttSupported: true,
     translationSupported: true,
     ttsSupported: true,
@@ -118,9 +125,10 @@ export const LANGUAGES = [
     region: "Indian",
     deepgramCode: "gu",
     geminiName: "Gujarati",
-    elevenLabsCode: null,
+    elevenLabsCode: "gu",
+    elevenLabsModel: "eleven_v3",
     bhashiniCode: "gu",
-    ttsProvider: "bhashini",
+    ttsProvider: "elevenlabs",
     sttSupported: true,
     translationSupported: true,
     ttsSupported: true,
@@ -133,9 +141,10 @@ export const LANGUAGES = [
     region: "Indian",
     deepgramCode: "pa",
     geminiName: "Punjabi",
-    elevenLabsCode: null,
+    elevenLabsCode: "pa",
+    elevenLabsModel: "eleven_v3",
     bhashiniCode: "pa",
-    ttsProvider: "bhashini",
+    ttsProvider: "elevenlabs",
     sttSupported: true,
     translationSupported: true,
     ttsSupported: true,
@@ -149,8 +158,9 @@ export const LANGUAGES = [
     deepgramCode: "or",
     geminiName: "Odia",
     elevenLabsCode: null,
+    elevenLabsModel: null,
     bhashiniCode: "or",
-    ttsProvider: "bhashini",
+    ttsProvider: "gemini",
     sttSupported: true,
     translationSupported: true,
     ttsSupported: true,
@@ -163,9 +173,10 @@ export const LANGUAGES = [
     region: "Indian",
     deepgramCode: "ur",
     geminiName: "Urdu",
-    elevenLabsCode: null,
+    elevenLabsCode: "ur",
+    elevenLabsModel: "eleven_v3",
     bhashiniCode: "ur",
-    ttsProvider: "bhashini",
+    ttsProvider: "elevenlabs",
     sttSupported: true,
     translationSupported: true,
     ttsSupported: true,
@@ -178,9 +189,10 @@ export const LANGUAGES = [
     region: "Indian",
     deepgramCode: "as",
     geminiName: "Assamese",
-    elevenLabsCode: null,
+    elevenLabsCode: "as",
+    elevenLabsModel: "eleven_v3",
     bhashiniCode: "as",
-    ttsProvider: "bhashini",
+    ttsProvider: "elevenlabs",
     sttSupported: true,
     translationSupported: true,
     ttsSupported: true,
@@ -645,12 +657,13 @@ export const LANGUAGES = [
     region: "International",
     deepgramCode: "he",
     geminiName: "Hebrew",
-    elevenLabsCode: null,
+    elevenLabsCode: "he",
+    elevenLabsModel: "eleven_v3",
     bhashiniCode: null,
-    ttsProvider: null,
+    ttsProvider: "elevenlabs",
     sttSupported: true,
     translationSupported: true,
-    ttsSupported: false,
+    ttsSupported: true,
   },
   {
     code: "th",
@@ -660,12 +673,13 @@ export const LANGUAGES = [
     region: "International",
     deepgramCode: "th",
     geminiName: "Thai",
-    elevenLabsCode: null,
+    elevenLabsCode: "th",
+    elevenLabsModel: "eleven_v3",
     bhashiniCode: null,
-    ttsProvider: null,
+    ttsProvider: "elevenlabs",
     sttSupported: true,
     translationSupported: true,
-    ttsSupported: false,
+    ttsSupported: true,
   },
 ];
 
@@ -698,4 +712,158 @@ export function getAllLanguages() {
 
 export function getSupportedListeningLanguages() {
   return LANGUAGES.filter((l) => l.translationSupported);
+}
+
+export const LANGUAGE_ALIASES = {
+  te: ["tel", "telugu"],
+  hi: ["hin", "hindi", "हिंदी", "हिन्दी"],
+  ta: ["tam", "tamil"],
+  kn: ["kan", "kannada"],
+  ml: ["mal", "malayalam"],
+  bn: ["ben", "bng", "bengali", "bangla"],
+  mr: ["mar", "marathi"],
+  gu: ["guj", "gujarati"],
+  pa: ["pan", "pun", "punjabi"],
+  or: ["ori", "odi", "odia", "oriya", "ଓଡିଆ", "ଓଡ଼ିଆ"],
+  ur: ["urd", "urdu"],
+  as: ["asm", "assamese", "asamiya"],
+  en: ["eng", "english"],
+  es: ["spa", "spanish", "espanol", "español", "castellano"],
+  fr: ["fra", "fre", "french", "francais", "français"],
+  de: ["deu", "ger", "german", "deutsch"],
+  it: ["ita", "italian", "italiano"],
+  pt: ["por", "portuguese", "portugues", "português"],
+  ja: ["jap", "jpn", "japanese", "nihongo"],
+  zh: ["chi", "zho", "chinese", "mandarin", "putonghua", "zhongwen"],
+  ko: ["kor", "korean", "hangul"],
+  ar: ["ara", "arabic", "arabi"],
+  ru: ["rus", "russian", "russkiy"],
+  tr: ["tur", "turkish", "turkce", "türkçe"],
+  nl: ["dut", "nld", "dutch", "nederlands"],
+  pl: ["pol", "polish", "polski"],
+  sv: ["swe", "swedish", "svenska"],
+  id: ["ind", "indonesian", "bahasa"],
+  vi: ["vie", "vietnamese", "tieng viet", "tiếng việt"],
+  fil: ["tgl", "filipino", "tagalog", "pilipino"],
+  uk: ["ukr", "ukrainian", "ukrayinska"],
+  el: ["gre", "ell", "greek", "ellinika"],
+  cs: ["cze", "ces", "czech", "cestina", "čeština"],
+  fi: ["fin", "finnish", "suomi"],
+  ro: ["rum", "ron", "romanian", "romana", "română"],
+  da: ["dan", "danish", "dansk"],
+  bg: ["bul", "bulgarian", "bulgarski"],
+  ms: ["may", "msa", "malay", "melayu"],
+  hu: ["hun", "hungarian", "magyar"],
+  no: ["nor", "norwegian", "norsk"],
+  sk: ["slo", "slk", "slovak", "slovencina", "slovenčina"],
+  hr: ["cro", "hrv", "croatian", "hrvatski"],
+  he: ["heb", "hebrew", "ivrit"],
+  th: ["tha", "thai"],
+};
+
+function normalizeText(str) {
+  if (!str) return "";
+  return String(str).trim().toLowerCase().normalize("NFC");
+}
+
+function foldDiacritics(str) {
+  if (!str) return "";
+  return str.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+function splitWords(str) {
+  return normalizeText(str).split(/[\s,()\-/\.]+/).filter(Boolean);
+}
+
+/**
+ * Accurately scores and verifies genuine language search matches.
+ * Prioritizes:
+ * 1. Exact language name match (100) / exact native name (98) / exact code (96) / exact alias (95)
+ * 2. Language name starts with query (80) / main words start with query (78)
+ * 3. Native name starts with query (70) / native words start with query (68)
+ * 4. Language code starts with query (60) / aliases start with query (55, q.length >= 3)
+ * 5. Valid substring match for longer queries q.length >= 4 (35 - 40)
+ * Returns 0 if there is no genuine match (rejects false positives).
+ */
+export function searchLanguageMatch(lang, query) {
+  const q = normalizeText(query);
+  if (!q) return 0;
+  const qFold = foldDiacritics(q);
+
+  const name = normalizeText(lang.name);
+  const nameFold = foldDiacritics(name);
+  const nativeName = normalizeText(lang.nativeName);
+  const nativeFold = foldDiacritics(nativeName);
+  const code = normalizeText(lang.code);
+  const aliases = (LANGUAGE_ALIASES[lang.code] || []).map(normalizeText);
+
+  // Priority 1: Exact matches
+  if (name === q || nameFold === qFold) return 100;
+  if (nativeName === q || nativeFold === qFold) return 98;
+  if (code === q) return 96;
+  if (aliases.includes(q) || aliases.some((a) => foldDiacritics(a) === qFold)) return 95;
+
+  // Priority 2: Language name starts with the search query
+  if (name.startsWith(q) || nameFold.startsWith(qFold)) return 80;
+
+  const nameWords = splitWords(name);
+  if (nameWords.length > 0 && (nameWords[0].startsWith(q) || foldDiacritics(nameWords[0]).startsWith(qFold))) {
+    return 78;
+  }
+  if (q.length >= 3 && nameWords.slice(1).some((w) => w.startsWith(q) || foldDiacritics(w).startsWith(qFold))) {
+    return 75;
+  }
+
+  // Priority 3: Native name starts with the search query
+  if (nativeName.startsWith(q) || nativeFold.startsWith(qFold)) return 70;
+  const nativeWords = splitWords(nativeName);
+  if (nativeWords.length > 0 && (nativeWords[0].startsWith(q) || foldDiacritics(nativeWords[0]).startsWith(qFold))) {
+    return 68;
+  }
+  if (q.length >= 3 && nativeWords.slice(1).some((w) => w.startsWith(q) || foldDiacritics(w).startsWith(qFold))) {
+    return 65;
+  }
+
+  // Priority 4: Language code starts with the search query
+  if (code.startsWith(q)) return 60;
+
+  // Aliases starting with the search query (requires q.length >= 3 to avoid 1-2 char false positives)
+  if (q.length >= 3 && aliases.some((a) => a.startsWith(q) || foldDiacritics(a).startsWith(qFold))) return 55;
+
+  // Priority 5: Valid substring matches (only for meaningful queries of length >= 4)
+  if (q.length >= 4) {
+    if (name.includes(q) || nameFold.includes(qFold)) return 40;
+    if (nativeName.includes(q) || nativeFold.includes(qFold)) return 38;
+    if (aliases.some((a) => a.includes(q) || foldDiacritics(a).includes(qFold))) return 35;
+  }
+
+  return 0;
+}
+
+/**
+ * Filter and sort languages by search query and category (All, Indian, International).
+ * Guaranteed to only return genuine matches, ranked by priority.
+ */
+export function filterLanguages(languages, query, region = "All") {
+  const trimmed = (query || "").trim();
+  const targetRegion = (region || "All").trim().toLowerCase();
+
+  return languages
+    .filter((l) => {
+      if (targetRegion && targetRegion !== "all") {
+        if (l.region.toLowerCase() !== targetRegion) return false;
+      }
+      return true;
+    })
+    .map((l) => {
+      if (!trimmed) return { lang: l, score: 1 };
+      const score = searchLanguageMatch(l, trimmed);
+      return { lang: l, score };
+    })
+    .filter((item) => item.score > 0)
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.lang.name.localeCompare(b.lang.name);
+    })
+    .map((item) => item.lang);
 }

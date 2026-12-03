@@ -14,6 +14,7 @@ import { Route as ContactsRouteImport } from './routes/contacts'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as LanguagePreferencesRouteImport } from './routes/language-preferences'
 import { Route as MeetingsRouteImport } from './routes/meetings'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as RoomRouteImport } from './routes/room'
 import { Route as SettingsRouteImport } from './routes/settings'
 
@@ -42,6 +43,11 @@ const MeetingsRoute = MeetingsRouteImport.update({
   path: '/meetings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RoomRoute = RoomRouteImport.update({
   id: '/room',
   path: '/room',
@@ -59,6 +65,7 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof DashboardRoute
   '/language-preferences': typeof LanguagePreferencesRoute
   '/meetings': typeof MeetingsRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/room': typeof RoomRoute
   '/settings': typeof SettingsRoute
 }
@@ -68,6 +75,7 @@ export interface FileRoutesByTo {
   '/dashboard': typeof DashboardRoute
   '/language-preferences': typeof LanguagePreferencesRoute
   '/meetings': typeof MeetingsRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/room': typeof RoomRoute
   '/settings': typeof SettingsRoute
 }
@@ -78,6 +86,7 @@ export interface FileRoutesById {
   '/dashboard': typeof DashboardRoute
   '/language-preferences': typeof LanguagePreferencesRoute
   '/meetings': typeof MeetingsRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/room': typeof RoomRoute
   '/settings': typeof SettingsRoute
 }
@@ -89,6 +98,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/language-preferences'
     | '/meetings'
+    | '/reset-password'
     | '/room'
     | '/settings'
   fileRoutesByTo: FileRoutesByTo
@@ -98,6 +108,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/language-preferences'
     | '/meetings'
+    | '/reset-password'
     | '/room'
     | '/settings'
   id:
@@ -107,6 +118,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/language-preferences'
     | '/meetings'
+    | '/reset-password'
     | '/room'
     | '/settings'
   fileRoutesById: FileRoutesById
@@ -117,6 +129,7 @@ export interface RootRouteChildren {
   DashboardRoute: typeof DashboardRoute
   LanguagePreferencesRoute: typeof LanguagePreferencesRoute
   MeetingsRoute: typeof MeetingsRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
   RoomRoute: typeof RoomRoute
   SettingsRoute: typeof SettingsRoute
 }
@@ -158,6 +171,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MeetingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/room': {
       id: '/room'
       path: '/room'
@@ -181,6 +201,7 @@ const rootRouteChildren: RootRouteChildren = {
   DashboardRoute: DashboardRoute,
   LanguagePreferencesRoute: LanguagePreferencesRoute,
   MeetingsRoute: MeetingsRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
   RoomRoute: RoomRoute,
   SettingsRoute: SettingsRoute,
 }

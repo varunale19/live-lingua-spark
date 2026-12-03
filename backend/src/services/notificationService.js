@@ -25,6 +25,8 @@ export async function createAndSendNotification(io, {
   meetingId = null,
   meetingCode = "",
   scheduledAt = null,
+  metadata = {},
+  allowSelf = false,
 }) {
   try {
     if (!recipientId || !senderId || !title || !message) {
@@ -32,13 +34,13 @@ export async function createAndSendNotification(io, {
       return null;
     }
 
-    // Never send notification to self
-    if (String(recipientId) === String(senderId)) {
+    // Never send notification to self unless explicitly permitted (e.g. meeting reminder to host)
+    if (!allowSelf && String(recipientId) === String(senderId)) {
       return null;
     }
 
-    console.log(`[NOTIFY-1] Meeting created notification dispatch started`);
-    console.log(`[NOTIFY-2] Invited participant resolved: ${String(recipientId)}`);
+    console.log(`[NOTIFY-1] Notification dispatch started (${type})`);
+    console.log(`[NOTIFY-2] Recipient resolved: ${String(recipientId)}`);
 
     const notification = await Notification.create({
       recipientId,
@@ -49,6 +51,7 @@ export async function createAndSendNotification(io, {
       meetingId: meetingId || null,
       meetingCode: meetingCode || "",
       scheduledAt: scheduledAt || null,
+      metadata: metadata || {},
       read: false,
     });
 
@@ -75,6 +78,7 @@ export async function createAndSendNotification(io, {
       meetingId: populated.meetingId?.toString() || null,
       meetingCode: populated.meetingCode || "",
       scheduledAt: populated.scheduledAt ? populated.scheduledAt.toISOString() : null,
+      metadata: populated.metadata || {},
       read: populated.read,
       createdAt: populated.createdAt.toISOString(),
       updatedAt: populated.updatedAt.toISOString(),

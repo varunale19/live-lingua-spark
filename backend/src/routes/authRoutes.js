@@ -6,6 +6,7 @@ import {
   logout,
   changePassword,
   forgotPassword,
+  resetPassword,
   googleAuthInit,
   googleAuthCallback,
 } from "../controllers/authController.js";
@@ -19,6 +20,7 @@ router.get("/me", authMiddleware, getMe);
 router.post("/logout", logout);
 router.post("/change-password", authMiddleware, changePassword);
 router.post("/forgot-password", forgotPassword);
+router.post("/reset-password", resetPassword);
 
 // Google OAuth routes
 router.get("/google", googleAuthInit);
