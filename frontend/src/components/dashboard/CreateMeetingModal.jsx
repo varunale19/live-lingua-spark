@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { X, Video, Copy, Check, Sparkles, Key, Eye, EyeOff, ShieldCheck, Users, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../../context/AuthContext";
-import { API_BASE_URL } from "../../config/api";
+import { authFetch } from "../../lib/apiClient";
 
 export const CreateMeetingModal = ({ isOpen, onClose, onSuccess }) => {
   const { user } = useAuth();
@@ -20,7 +20,7 @@ export const CreateMeetingModal = ({ isOpen, onClose, onSuccess }) => {
   useEffect(() => {
     if (isOpen) {
       // Fetch user's contacts for easy participant selection
-      fetch(`${API_BASE_URL}/api/contacts`, { credentials: "include" })
+      authFetch("/api/contacts")
         .then((res) => res.json())
         .then((data) => {
           if (data.success && Array.isArray(data.contacts)) {
@@ -64,10 +64,8 @@ export const CreateMeetingModal = ({ isOpen, onClose, onSuccess }) => {
 
     setIsSubmitting(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/meetings/create`, {
+      const res = await authFetch("/api/meetings/create", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
         body: JSON.stringify({
           name: name.trim(),
           description: description.trim(),

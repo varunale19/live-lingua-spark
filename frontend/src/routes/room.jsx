@@ -41,7 +41,8 @@ import { useAuth, getAuthToken } from "../context/AuthContext";
 import { useRequireAuth } from "../hooks/useRequireAuth";
 import { toast } from "sonner";
 import { LANGUAGES, normalizeLanguage } from "../config/languages";
-import { API_BASE_URL, SOCKET_URL } from "../config/api";
+import { SOCKET_URL } from "../config/api";
+import { authFetch } from "../lib/apiClient";
 
 export const Route = createFileRoute("/room")({
   head: () => ({
@@ -619,8 +620,7 @@ function LiveMeetingRoom() {
         const headers = {};
         if (savedPassword) headers["x-meeting-password"] = savedPassword;
 
-        const res = await fetch(`${API_BASE_URL}/api/meetings/room-info/${roomId}`, {
-          credentials: "include",
+        const res = await authFetch(`/api/meetings/room-info/${roomId}`, {
           headers,
         });
         const data = await res.json();
@@ -650,10 +650,8 @@ function LiveMeetingRoom() {
         setRoomInfo(data.meeting);
 
         // Call join endpoint to mark participant as joined & transition scheduled/upcoming -> live
-        const joinRes = await fetch(`${API_BASE_URL}/api/meetings/join`, {
+        const joinRes = await authFetch("/api/meetings/join", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
           body: JSON.stringify({
             meetingId: roomId,
             password: savedPassword,
@@ -1392,11 +1390,8 @@ function LiveMeetingRoom() {
 
   const handleLeaveOrEndMeeting = async () => {
     try {
-      const endpoint = `${API_BASE_URL}/api/meetings/end`;
-      await fetch(endpoint, {
+      await authFetch("/api/meetings/end", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
         body: JSON.stringify({ meetingId: roomId }),
       });
     } catch (e) {
@@ -1525,10 +1520,8 @@ function LiveMeetingRoom() {
     setIsVerifyingGate(true);
     setGateError("");
     try {
-      const res = await fetch(`${API_BASE_URL}/api/meetings/verify`, {
+      const res = await authFetch("/api/meetings/verify", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
         body: JSON.stringify({ meetingId: roomId, password: gatePassword.trim() }),
       });
       const data = await res.json();
@@ -1543,10 +1536,8 @@ function LiveMeetingRoom() {
       );
 
       // Join and mark attendance
-      const joinRes = await fetch(`${API_BASE_URL}/api/meetings/join`, {
+      const joinRes = await authFetch("/api/meetings/join", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
         body: JSON.stringify({
           meetingId: roomId,
           password: gatePassword.trim(),

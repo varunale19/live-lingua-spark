@@ -8,7 +8,7 @@ import { DashboardLayout } from "../components/dashboard/DashboardLayout";
 import { CreateMeetingModal } from "../components/dashboard/CreateMeetingModal";
 import { JoinMeetingModal } from "../components/dashboard/JoinMeetingModal";
 import { NotificationBell } from "../components/dashboard/NotificationBell";
-import { API_BASE_URL } from "../config/api";
+import { authFetch } from "../lib/apiClient";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({
@@ -127,10 +127,8 @@ function Dashboard() {
 
     setIsVerifyingJoin(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/meetings/verify`, {
+      const res = await authFetch("/api/meetings/verify", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
         body: JSON.stringify({
           meetingId: joinIdInput.trim(),
           password: joinPasswordInput.trim(),
