@@ -22,6 +22,7 @@ import { toast } from "sonner";
 import { DashboardLayout } from "../components/dashboard/DashboardLayout";
 import { NotificationBell } from "../components/dashboard/NotificationBell";
 import { useRequireAuth } from "../hooks/useRequireAuth";
+import { getAuthToken } from "../context/AuthContext";
 
 export const Route = createFileRoute("/contacts")({
   head: () => ({
@@ -96,8 +97,13 @@ function ContactsPage() {
     try {
       const res = await fetch(`${API_BASE_URL}/contacts`, {
         method: "GET",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
+       headers: {
+  "Content-Type": "application/json",
+  ...(getAuthToken()
+    ? { Authorization: `Bearer ${getAuthToken()}` }
+    : {}),
+},
+credentials: "include",
       });
 
       const data = await res.json();

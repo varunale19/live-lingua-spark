@@ -80,10 +80,14 @@ export const AuthProvider = ({ children }) => {
         } catch (e) {}
       }
 
-      const headers = { "Content-Type": "application/json" };
-      if (urlToken) {
-        headers["Authorization"] = `Bearer ${urlToken}`;
-      }
+      const storedToken = getAuthToken();
+const authToken = urlToken || storedToken;
+
+const headers = { "Content-Type": "application/json" };
+
+if (authToken) {
+  headers["Authorization"] = `Bearer ${authToken}`;
+}
 
       const res = await fetch(`${API_BASE_URL}/me`, {
         method: "GET",
