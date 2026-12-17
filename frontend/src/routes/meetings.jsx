@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { authFetch } from "../lib/apiClient";
+import { unlockAudioOnUserGesture } from "../lib/audioUnlock";
 import {
   Video,
   Calendar,
@@ -321,6 +322,7 @@ function MeetingsPage() {
   };
 
   const handleJoinRoom = async (meetingId) => {
+    unlockAudioOnUserGesture();
     navigate({ to: "/room", search: { id: meetingId } });
   };
 

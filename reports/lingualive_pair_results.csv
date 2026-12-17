@@ -1,0 +1,89 @@
+﻿Pair ID,Track,Source,Target,Samples,BLEU,ROUGE-1,ROUGE-2,ROUGE-L,Models Used
+en->te,pivot_source,English (en),Telugu (te),5,17.08,55.77,29.58,51.39,"gemini-3.5-flash-lite, gemini-flash-lite-latest"
+ja->te,cross_lingual,Japanese (ja),Telugu (te),5,5.16,30.98,9.91,26.12,"gemini-3.5-flash-lite, gemini-flash-lite-latest"
+en->hi,pivot_source,English (en),Hindi (hi),5,22.78,53.29,26.68,46.91,gemini-3.5-flash-lite
+zh->hi,cross_lingual,Chinese (zh),Hindi (hi),5,4.32,37.10,15.00,27.68,gemini-3.1-flash-lite
+en->ta,pivot_source,English (en),Tamil (ta),5,6.80,46.95,18.95,37.37,"gemini-3-flash-preview, gemini-3.1-flash-lite, gemini-3.5-flash-lite"
+ko->ta,cross_lingual,Korean (ko),Tamil (ta),5,4.08,34.63,7.93,26.70,"gemini-3-flash-preview, gemini-3.1-flash-lite"
+en->kn,pivot_source,English (en),Kannada (kn),5,11.66,50.47,15.86,46.40,"gemini-3-flash-preview, gemini-3.1-flash-lite"
+ar->kn,cross_lingual,Arabic (ar),Kannada (kn),5,9.73,37.14,15.69,36.31,"gemini-3.5-flash-lite, gemini-flash-lite-latest"
+en->ml,pivot_source,English (en),Malayalam (ml),5,11.07,44.55,14.69,42.32,gemini-3.5-flash-lite
+ru->ml,cross_lingual,Russian (ru),Malayalam (ml),5,7.16,41.42,10.44,32.66,"gemini-3-flash-preview, gemini-3.5-flash-lite"
+en->bn,pivot_source,English (en),Bengali (bn),5,9.90,39.35,17.14,33.47,"gemini-3-flash-preview, gemini-3.1-flash-lite, gemini-3.5-flash-lite, gemini-flash-lite-latest"
+tr->bn,cross_lingual,Turkish (tr),Bengali (bn),5,5.09,32.95,16.12,28.79,"gemini-3-flash-preview, gemini-3.1-flash-lite"
+en->mr,pivot_source,English (en),Marathi (mr),5,6.17,39.30,12.77,36.30,"gemini-3-flash-preview, gemini-3.1-flash-lite, gemini-flash-lite-latest"
+nl->mr,cross_lingual,Dutch (nl),Marathi (mr),5,4.91,36.26,12.82,29.29,"gemini-3.5-flash-lite, gemini-flash-lite-latest"
+en->gu,pivot_source,English (en),Gujarati (gu),5,18.47,50.33,27.66,46.47,gemini-3.5-flash-lite
+pl->gu,cross_lingual,Polish (pl),Gujarati (gu),5,6.53,41.39,10.20,34.01,"gemini-3.1-flash-lite, gemini-3.5-flash-lite"
+en->pa,pivot_source,English (en),Punjabi (pa),5,25.24,60.59,36.89,56.15,"gemini-3.1-flash-lite, gemini-flash-lite-latest"
+sv->pa,cross_lingual,Swedish (sv),Punjabi (pa),5,18.32,51.23,31.24,49.44,"gemini-3-flash-preview, gemini-3.1-flash-lite"
+en->or,pivot_source,English (en),Odia (or),5,9.60,36.20,18.37,34.89,"gemini-3-flash-preview, gemini-3.1-flash-lite"
+id->or,cross_lingual,Indonesian (id),Odia (or),5,4.32,21.68,5.07,18.53,"gemini-3-flash-preview, gemini-3.1-flash-lite, gemini-3.8-flash"
+en->ur,pivot_source,English (en),Urdu (ur),5,36.52,72.71,49.28,64.06,"gemini-3-flash-preview, gemini-3.5-flash-lite"
+vi->ur,cross_lingual,Vietnamese (vi),Urdu (ur),5,15.04,54.90,24.36,41.52,gemini-3.5-flash-lite
+en->as,pivot_source,English (en),Assamese (as),5,5.84,33.27,9.37,30.34,"gemini-3.5-flash-lite, gemini-flash-lite-latest"
+fil->as,cross_lingual,Filipino (fil),Assamese (as),5,3.17,32.54,10.87,30.77,"gemini-3.1-flash-lite, gemini-3.5-flash-lite"
+hi->en,pivot_source,Hindi (hi),English (en),5,26.77,66.84,40.14,52.58,"gemini-3-flash-preview, gemini-3.1-flash-lite"
+ja->en,cross_lingual,Japanese (ja),English (en),5,22.75,58.18,31.56,54.29,"gemini-3.1-flash-lite, gemini-3.8-flash"
+en->es,pivot_source,English (en),Spanish (es),5,28.19,56.22,33.26,53.05,"gemini-3.1-flash-lite, gemini-3.5-flash-lite, gemini-flash-lite-latest"
+uk->es,cross_lingual,Ukrainian (uk),Spanish (es),5,17.20,54.66,27.07,49.76,gemini-3.5-flash-lite
+en->fr,pivot_source,English (en),French (fr),5,49.02,73.48,50.98,72.40,gemini-3.5-flash-lite
+el->fr,cross_lingual,Greek (el),French (fr),5,43.42,70.32,50.66,67.79,"gemini-3.1-flash-lite, gemini-3.5-flash-lite"
+en->de,pivot_source,English (en),German (de),5,29.70,58.54,34.84,50.82,"gemini-3.1-flash-lite, gemini-3.5-flash-lite"
+cs->de,cross_lingual,Czech (cs),German (de),5,13.68,47.53,26.01,40.42,"gemini-3-flash-preview, gemini-3.1-flash-lite"
+en->it,pivot_source,English (en),Italian (it),5,10.90,40.98,27.47,39.38,"gemini-3-flash-preview, gemini-3.1-flash-lite"
+fi->it,cross_lingual,Finnish (fi),Italian (it),5,7.41,38.73,17.06,32.56,"gemini-3-flash-preview, gemini-3.5-flash-lite, gemini-flash-lite-latest"
+en->pt,pivot_source,English (en),Portuguese (pt),5,43.16,76.53,53.00,73.15,gemini-3.5-flash-lite
+ro->pt,cross_lingual,Romanian (ro),Portuguese (pt),5,33.36,69.87,43.29,65.06,gemini-3.5-flash-lite
+en->ja,pivot_source,English (en),Japanese (ja),5,18.69,60.20,30.62,51.10,"gemini-3.1-flash-lite, gemini-3.5-flash-lite, gemini-flash-lite-latest"
+da->ja,cross_lingual,Danish (da),Japanese (ja),5,19.78,60.51,33.14,52.48,gemini-3.1-flash-lite
+en->zh,pivot_source,English (en),Chinese (zh),5,43.53,70.42,49.83,68.13,gemini-3.1-flash-lite
+bg->zh,cross_lingual,Bulgarian (bg),Chinese (zh),5,20.67,52.18,24.43,46.38,"gemini-3-flash-preview, gemini-3.1-flash-lite"
+en->ko,pivot_source,English (en),Korean (ko),5,2.48,33.23,4.64,30.27,"gemini-3.5-flash-lite, gemini-3.8-flash, gemini-flash-lite-latest"
+ms->ko,cross_lingual,Malay (ms),Korean (ko),5,2.25,28.91,3.77,26.01,gemini-3.5-flash-lite
+en->ar,pivot_source,English (en),Arabic (ar),5,27.77,61.18,36.38,61.18,gemini-3.5-flash-lite
+hu->ar,cross_lingual,Hungarian (hu),Arabic (ar),5,14.72,42.26,17.02,41.49,"gemini-3.5-flash-lite, gemini-flash-lite-latest"
+en->ru,pivot_source,English (en),Russian (ru),5,24.73,54.92,37.77,50.52,gemini-3.5-flash-lite
+no->ru,cross_lingual,Norwegian (no),Russian (ru),5,29.05,59.25,44.02,52.13,gemini-3.5-flash-lite
+en->tr,pivot_source,English (en),Turkish (tr),5,30.00,66.14,41.70,64.48,"gemini-3.5-flash-lite, gemini-flash-lite-latest"
+sk->tr,cross_lingual,Slovak (sk),Turkish (tr),5,21.83,54.53,29.58,49.70,gemini-3.5-flash-lite
+en->nl,pivot_source,English (en),Dutch (nl),5,33.60,66.45,37.75,55.58,gemini-3.5-flash-lite
+hr->nl,cross_lingual,Croatian (hr),Dutch (nl),5,21.38,58.67,29.82,50.23,gemini-3.5-flash-lite
+en->pl,pivot_source,English (en),Polish (pl),5,15.91,42.61,19.47,36.35,"gemini-3.5-flash-lite, gemini-flash-lite-latest"
+he->pl,cross_lingual,Hebrew (he),Polish (pl),5,21.89,45.46,25.10,41.47,gemini-3.5-flash-lite
+en->sv,pivot_source,English (en),Swedish (sv),5,37.64,67.52,44.29,67.52,"gemini-3.5-flash-lite, gemini-flash-lite-latest"
+th->sv,cross_lingual,Thai (th),Swedish (sv),5,21.71,49.62,29.81,48.21,"gemini-3.1-flash-lite, gemini-3.5-flash-lite"
+en->id,pivot_source,English (en),Indonesian (id),5,34.85,65.17,41.84,63.94,gemini-3.5-flash-lite
+te->id,cross_lingual,Telugu (te),Indonesian (id),5,15.60,62.49,30.92,50.53,gemini-3.5-flash-lite
+en->vi,pivot_source,English (en),Vietnamese (vi),5,34.98,67.71,44.81,66.25,gemini-3.5-flash-lite
+hi->vi,cross_lingual,Hindi (hi),Vietnamese (vi),5,25.22,61.40,35.28,45.16,gemini-3.5-flash-lite
+en->fil,pivot_source,English (en),Filipino (fil),5,27.70,62.41,35.61,58.00,gemini-3.5-flash-lite
+ta->fil,cross_lingual,Tamil (ta),Filipino (fil),5,13.32,54.78,22.27,45.18,gemini-3.5-flash-lite
+en->uk,pivot_source,English (en),Ukrainian (uk),5,25.52,57.21,33.38,48.27,gemini-3.5-flash-lite
+kn->uk,cross_lingual,Kannada (kn),Ukrainian (uk),5,9.03,43.11,17.42,36.86,gemini-3.5-flash-lite
+en->el,pivot_source,English (en),Greek (el),5,20.72,57.06,31.66,53.72,gemini-3.5-flash-lite
+ml->el,cross_lingual,Malayalam (ml),Greek (el),5,15.71,53.16,28.19,47.41,gemini-3.5-flash-lite
+en->cs,pivot_source,English (en),Czech (cs),5,27.96,57.56,38.25,56.80,gemini-3.5-flash-lite
+bn->cs,cross_lingual,Bengali (bn),Czech (cs),5,6.08,40.22,13.04,35.36,gemini-3.5-flash-lite
+en->fi,pivot_source,English (en),Finnish (fi),5,21.53,44.61,25.89,43.70,"gemini-3.1-flash-lite, gemini-3.5-flash-lite"
+mr->fi,cross_lingual,Marathi (mr),Finnish (fi),5,3.85,28.82,7.84,24.36,gemini-3.5-flash-lite
+en->ro,pivot_source,English (en),Romanian (ro),5,32.92,68.24,46.96,65.40,gemini-3.5-flash-lite
+gu->ro,cross_lingual,Gujarati (gu),Romanian (ro),5,25.14,62.30,35.87,60.00,gemini-3.5-flash-lite
+en->da,pivot_source,English (en),Danish (da),5,46.79,68.72,49.34,66.24,gemini-3.5-flash-lite
+pa->da,cross_lingual,Punjabi (pa),Danish (da),5,30.02,57.10,31.85,52.69,gemini-3.5-flash-lite
+en->bg,pivot_source,English (en),Bulgarian (bg),5,25.51,61.70,31.82,53.03,gemini-3.5-flash-lite
+or->bg,cross_lingual,Odia (or),Bulgarian (bg),5,10.76,48.91,20.21,35.56,gemini-3.5-flash-lite
+en->ms,pivot_source,English (en),Malay (ms),5,34.30,72.57,48.62,69.02,gemini-3.5-flash-lite
+ur->ms,cross_lingual,Urdu (ur),Malay (ms),5,15.28,57.62,26.07,50.75,gemini-3.5-flash-lite
+en->hu,pivot_source,English (en),Hungarian (hu),5,16.45,47.75,20.22,40.68,"gemini-3.5-flash-lite, gemini-flash-lite-latest"
+as->hu,cross_lingual,Assamese (as),Hungarian (hu),5,5.92,38.76,11.98,32.44,gemini-3.5-flash-lite
+en->no,pivot_source,English (en),Norwegian (no),5,39.38,66.50,42.42,65.92,gemini-3.5-flash-lite
+es->no,cross_lingual,Spanish (es),Norwegian (no),5,16.42,54.40,27.54,51.23,gemini-3.5-flash-lite
+en->sk,pivot_source,English (en),Slovak (sk),5,29.98,63.87,43.52,60.06,"gemini-3.5-flash-lite, gemini-flash-lite-latest"
+fr->sk,cross_lingual,French (fr),Slovak (sk),5,23.80,61.87,37.71,58.06,gemini-3.5-flash-lite
+en->hr,pivot_source,English (en),Croatian (hr),5,37.02,65.54,45.21,61.94,gemini-3.5-flash-lite
+de->hr,cross_lingual,German (de),Croatian (hr),5,6.19,46.49,16.16,36.85,"gemini-3.5-flash-lite, gemini-flash-lite-latest"
+en->he,pivot_source,English (en),Hebrew (he),5,16.50,49.78,23.04,48.91,"gemini-3.5-flash-lite, gemini-flash-lite-latest"
+it->he,cross_lingual,Italian (it),Hebrew (he),5,6.91,37.94,14.17,33.55,gemini-3.5-flash-lite
+en->th,pivot_source,English (en),Thai (th),5,25.33,57.73,33.92,46.88,"gemini-3.1-flash-lite, gemini-3.5-flash-lite, gemini-flash-lite-latest"
+pt->th,cross_lingual,Portuguese (pt),Thai (th),5,28.39,65.23,37.53,56.06,gemini-3.5-flash-lite

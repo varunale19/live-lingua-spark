@@ -214,6 +214,29 @@ Transcript: "${clean}"`;
 }
 
 /**
+ * Resolves the primary matrix language of a merged multi-chunk utterance,
+ * ensuring code-switched Indian+English text preserves the Indian matrix language.
+ */
+export function resolveMatrixLanguage(transcript, candidateLang = "", candidateCode = "") {
+  const scriptHit = detectUnambiguousScript(transcript || "");
+  if (scriptHit) {
+    const norm = tryNormalizeLanguage(scriptHit.code);
+    return {
+      language: norm ? norm.name : scriptHit.language,
+      languageCode: norm ? norm.code : scriptHit.languageCode,
+    };
+  }
+  const candNorm = tryNormalizeLanguage(candidateCode) || tryNormalizeLanguage(candidateLang);
+  if (candNorm) {
+    return { language: candNorm.name, languageCode: candNorm.code };
+  }
+  return {
+    language: candidateLang || "Unknown",
+    languageCode: candidateCode || "",
+  };
+}
+
+/**
  * Filters out known STT non-speech artifacts/hallucinations (e.g. timestamps or filler noise tags).
  */
 function isLikelyNonSpeechArtifact(transcript, confidence) {
@@ -230,9 +253,14 @@ function isLikelyNonSpeechArtifact(transcript, confidence) {
  *
  * @param {Buffer|Uint8Array} audioBuffer - valid encoded audio (wav, webm, mp3, etc.)
  * @param {string} mimeType - MIME type matching the audio payload (default "audio/wav")
+ * @param {string} previousContext - optional trailing transcript context from an active continuous utterance
  * @returns {Promise<{transcript:string, detectedLanguage:string, detectedLangCode:string, confidence:string, provider:string, modelUsed:string, durationMs:number, error:string|null}>}
  */
-export async function transcribeAudioWithGemini(audioBuffer, mimeType = "audio/wav") {
+export async function transcribeAudioWithGemini(
+  audioBuffer,
+  mimeType = "audio/wav",
+  previousContext = ""
+) {
   const apiKey = process.env.GEMINI_API_KEY;
   const startedAt = Date.now();
   const baseEmpty = {
@@ -263,16 +291,20 @@ export async function transcribeAudioWithGemini(audioBuffer, mimeType = "audio/w
   const cleanMime = (mimeType || "audio/wav").split(";")[0].trim();
   const audioBytes = Buffer.from(audioBuffer);
   const base64Audio = audioBytes.toString("base64");
+  const cleanPrev = (previousContext || "").trim().slice(-220);
+  const contextClause = cleanPrev
+    ? `\nContinuity context (already transcribed from earlier in this continuous utterance — DO NOT repeat these earlier words unless actually spoken again at the start of this clip; use only to disambiguate cut words/language): "${cleanPrev}"`
+    : "";
 
   const verbatimPrompt =
-    "Transcribe the supplied audio exactly as spoken. Automatically identify the language or languages. Preserve the original language, script, and code-switching. Do not translate, summarize, rewrite, or guess missing words. Return an empty transcript when no intelligible speech exists.";
+    `Transcribe the supplied audio exactly as spoken. Automatically identify the language or languages. Preserve the original language, script, and code-switching. Do not translate, summarize, rewrite, or guess missing words. Return an empty transcript when no intelligible speech exists.${contextClause}`;
 
   const jsonPrompt = `${verbatimPrompt}
 
-Transcribe in the spoken language's native script (for example: Odia in ଓଡ଼ିଆ, Hindi/Marathi in देवनागरी, Bengali in বাংলা, Assamese in অসমীয়া, Urdu in اردو, Telugu in తెలుగు, Tamil in தமிழ், Arabic in العربية) without transliterating into another script.
+Transcribe in the spoken language's native script (for example: Telugu in తెలుగు, Hindi/Marathi in देवनागरी, Tamil in தமிழ், Kannada in ಕನ್ನಡ, Odia in ଓଡ଼ିଆ, Bengali in বাংলা, Assamese in অসমীয়া, Urdu in اردو, Arabic in العربية) without transliterating into another script. If the speaker mixes an Indian language with English words (e.g. Telugu-English, Hindi-English, Tamil-English, Kannada-English), preserve both scripts naturally and report the primary matrix language (not "en").
 When identifying languages sharing a script or similar phonetics (e.g. Hindi vs Marathi, Bengali vs Assamese, Odia vs Bengali/Punjabi, Arabic vs Urdu, Russian vs Ukrainian vs Bulgarian, Czech vs Slovak, Indonesian vs Malay, Norwegian vs Danish vs Swedish), use the actual spoken words and phonetics.
 Respond ONLY with JSON in this exact format:
-{"transcript":"...","language":"<full English language name, e.g. Telugu, Hindi, Tamil, English>","languageCode":"<ISO 639-1 code, e.g. te, hi, ta, en>","confidence":"high|medium|low"}
+{"transcript":"...","language":"<full English language name, e.g. Telugu, Hindi, Tamil, Kannada, English>","languageCode":"<ISO 639-1 code, e.g. te, hi, ta, kn, en>","confidence":"high|medium|low"}
 If there is no intelligible human speech, return {"transcript":"","language":"","languageCode":"","confidence":"low"}.`;
 
   const sttPipeline = [
@@ -388,10 +420,23 @@ If there is no intelligible human speech, return {"transcript":"","language":"",
         };
       }
 
-      const resolved =
+      const scriptOverride = detectUnambiguousScript(transcript);
+      let resolved =
         tryNormalizeLanguage(parsed.languageCode) ||
         tryNormalizeLanguage(parsed.language) ||
-        detectUnambiguousScript(transcript);
+        scriptOverride;
+
+      // Code-switching guard: if model labeled mixed Indic+English speech as English ("en"),
+      // promote the matrix Indian/non-Latin language so English listeners still receive translation.
+      if (resolved && resolved.code === "en") {
+        if (scriptOverride) {
+          resolved = tryNormalizeLanguage(scriptOverride.code) || scriptOverride;
+        } else if (/[\u0900-\u097F]{2,}/.test(transcript)) {
+          const devLang = await detectLanguageFromTranscript(transcript, apiKey);
+          const normDev = tryNormalizeLanguage(devLang.languageCode) || tryNormalizeLanguage(devLang.language);
+          if (normDev) resolved = normDev;
+        }
+      }
 
       return {
         transcript,

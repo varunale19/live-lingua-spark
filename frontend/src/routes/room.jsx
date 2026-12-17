@@ -43,6 +43,12 @@ import { toast } from "sonner";
 import { LANGUAGES, normalizeLanguage } from "../config/languages";
 import { SOCKET_URL } from "../config/api";
 import { authFetch } from "../lib/apiClient";
+import {
+  getPlaybackAudioContext,
+  isPlaybackAudioUnlocked,
+  playTranslatedAudio,
+  unlockAudioOnUserGesture,
+} from "../lib/audioUnlock";
 
 export const Route = createFileRoute("/room")({
   head: () => ({
@@ -543,9 +549,11 @@ function LiveMeetingRoom() {
   const mediaRecorderRef = useRef(null);
   const socketRef = useRef(null);
   const audioContextRef = useRef(null);
-  const currentAudioRef = useRef(null);
+  const playbackHandleRef = useRef(null);
   const audioQueueRef = useRef([]);
+  const queuedMessageIdsRef = useRef(new Set());
   const isPlayingQueueRef = useRef(false);
+  const drainAudioQueueRef = useRef(() => {});
 
   // Presentation & utility state
   const roomContainerRef = useRef(null);
@@ -615,7 +623,12 @@ function LiveMeetingRoom() {
       setGateError("");
       try {
         const savedCredentials = sessionStorage.getItem(`lingualive-meeting-${roomId}`);
-        const savedPassword = savedCredentials ? JSON.parse(savedCredentials).password : undefined;
+        const parsedCreds = savedCredentials ? JSON.parse(savedCredentials) : {};
+        const savedPassword = parsedCreds.password;
+        if (parsedCreds.listeningLanguage) {
+          listeningLanguageRef.current = parsedCreds.listeningLanguage;
+          setListeningLanguage(parsedCreds.listeningLanguage);
+        }
 
         const headers = {};
         if (savedPassword) headers["x-meeting-password"] = savedPassword;
@@ -684,25 +697,39 @@ function LiveMeetingRoom() {
 
     verifyAndEnterRoom();
 
-    // Autoplay Unlock Gesture Listener
-    const unlockAudio = () => {
-      if (audioContextRef.current && audioContextRef.current.state === "suspended") {
-        audioContextRef.current.resume();
-      }
-      if (currentAudioRef.current && currentAudioRef.current.paused) {
-        currentAudioRef.current
-          .play()
-          .then(() => setAutoplayBlocked(false))
-          .catch((e) => console.warn("[AUDIO] Retry play still blocked:", e.message));
-      } else {
+    // Persistent Playback AudioContext & Autoplay Unlock Listeners
+    const unlockAudio = async () => {
+      const { unlocked, state } = await unlockAudioOnUserGesture();
+      if (unlocked) {
         setAutoplayBlocked(false);
+        if (audioQueueRef.current.length > 0 && !isPlayingQueueRef.current) {
+          console.log(`[AUDIO] Context unlocked (${state}) — resuming ${audioQueueRef.current.length} queued clip(s)`);
+          drainAudioQueueRef.current();
+        }
       }
     };
 
-    window.addEventListener("click", unlockAudio);
+    // Attempt immediate resume if already unlocked by the join button gesture
+    const existingCtx = getPlaybackAudioContext();
+    if (existingCtx && (existingCtx.state === "running" || isPlaybackAudioUnlocked())) {
+      unlockAudio();
+    }
+
+    window.addEventListener("pointerdown", unlockAudio, { passive: true });
+    window.addEventListener("touchstart", unlockAudio, { passive: true });
+    window.addEventListener("keydown", unlockAudio);
     return () => {
       isCancelled = true;
-      window.removeEventListener("click", unlockAudio);
+      window.removeEventListener("pointerdown", unlockAudio);
+      window.removeEventListener("touchstart", unlockAudio);
+      window.removeEventListener("keydown", unlockAudio);
+      try {
+        playbackHandleRef.current?.stop?.();
+      } catch (_) {}
+      playbackHandleRef.current = null;
+      audioQueueRef.current = [];
+      queuedMessageIdsRef.current.clear();
+      isPlayingQueueRef.current = false;
     };
   }, [roomId, authLoading, user]);
 
@@ -998,11 +1025,66 @@ function LiveMeetingRoom() {
       }
     });
 
+    const drainQueue = () => {
+      if (isPlayingQueueRef.current) return;
+      const nextItem = audioQueueRef.current[0];
+      if (!nextItem) {
+        setAiStatus({ status: "LISTENING", message: "🎤 Listening for speech..." });
+        return;
+      }
+
+      isPlayingQueueRef.current = true;
+      console.log(
+        `[AUDIO PLAYBACK] Starting queued clip msg=${nextItem.messageId} lang=${nextItem.targetLang} remainingQueue=${audioQueueRef.current.length - 1}`
+      );
+
+      playTranslatedAudio({
+        audioBase64: nextItem.audioBase64,
+        mimeType: nextItem.mimeType,
+        volume: 0.95,
+        onStart: () => {
+          setAutoplayBlocked(false);
+          setAiStatus({ status: "PLAYING", message: `🔊 Playing ${nextItem.targetLang} voice...` });
+        },
+        onEnded: () => {
+          // Shift ONLY after playback completes cleanly — never re-plays the same clip
+          if (audioQueueRef.current[0]?.messageId === nextItem.messageId) {
+            audioQueueRef.current.shift();
+          }
+          playbackHandleRef.current = null;
+          isPlayingQueueRef.current = false;
+          drainQueue();
+        },
+        onBlocked: (reason) => {
+          // Leave nextItem safely at queue[0] and pause queue until user gesture unlocks AudioContext
+          console.warn(`[AUDIO PLAYBACK] Autoplay blocked (${reason}); clip ${nextItem.messageId} held in queue (${audioQueueRef.current.length})`);
+          playbackHandleRef.current = null;
+          isPlayingQueueRef.current = false;
+          setAutoplayBlocked(true);
+        },
+        onError: (err) => {
+          console.error("[AUDIO PLAYBACK] Decode/play error:", err?.message || err);
+          if (audioQueueRef.current[0]?.messageId === nextItem.messageId) {
+            audioQueueRef.current.shift();
+          }
+          playbackHandleRef.current = null;
+          isPlayingQueueRef.current = false;
+          drainQueue();
+        },
+      }).then((handle) => {
+        if (isPlayingQueueRef.current) {
+          playbackHandleRef.current = handle;
+        }
+      });
+    };
+
+    drainAudioQueueRef.current = drainQueue;
+
     s.on("translated-speech-delivered", (data) => {
       if (processedMessagesRef.current.has(data.messageId)) return;
       processedMessagesRef.current.add(data.messageId);
 
-      if (processedMessagesRef.current.size > 100) {
+      if (processedMessagesRef.current.size > 150) {
         const toDelete = Array.from(processedMessagesRef.current)[0];
         processedMessagesRef.current.delete(toDelete);
       }
@@ -1026,71 +1108,44 @@ function LiveMeetingRoom() {
 
       setTranslatedLogs((prev) => [newLog, ...prev]);
 
-      // Autoplay translated audio sequentially ONLY for remote participants (prevents overlap & self-echo)
-      if (!isSelf && data.audioBase64) {
+      // Queue sequential playback via persistent AudioContext ONLY for remote participants (no self-echo)
+      if (!isSelf && data.audioBase64 && !queuedMessageIdsRef.current.has(data.messageId)) {
+        queuedMessageIdsRef.current.add(data.messageId);
+        if (queuedMessageIdsRef.current.size > 150) {
+          const firstId = queuedMessageIdsRef.current.values().next().value;
+          queuedMessageIdsRef.current.delete(firstId);
+        }
+
+        // Prevent unbounded backlog in very active rooms
+        if (audioQueueRef.current.length >= 20) {
+          const dropIdx = isPlayingQueueRef.current ? 1 : 0;
+          audioQueueRef.current.splice(dropIdx, 1);
+        }
+
         audioQueueRef.current.push({
-          audioUrl: `data:${data.mimeType || "audio/mpeg"};base64,${data.audioBase64}`,
+          messageId: data.messageId,
+          utteranceId: data.utteranceId,
+          audioBase64: data.audioBase64,
+          mimeType: data.mimeType || "audio/mpeg",
           targetLang: data.targetListeningLanguage,
         });
-
-        const playNextInQueue = () => {
-          if (isPlayingQueueRef.current) return;
-          const nextItem = audioQueueRef.current.shift();
-          if (!nextItem) {
-            setAiStatus({ status: "LISTENING", message: "🎤 Listening for speech..." });
-            return;
-          }
-
-          isPlayingQueueRef.current = true;
-          try {
-            const audio = new Audio(nextItem.audioUrl);
-            audio.volume = 0.95;
-            currentAudioRef.current = audio;
-
-            setAiStatus({ status: "PLAYING", message: `🔊 Playing ${nextItem.targetLang} voice...` });
-
-            const finishClip = () => {
-              currentAudioRef.current = null;
-              isPlayingQueueRef.current = false;
-              playNextInQueue();
-            };
-
-            audio.onended = finishClip;
-            audio.onerror = (e) => {
-              console.error("[AUDIO] Playback error:", e);
-              finishClip();
-            };
-
-            audio.play()
-              .then(() => setAutoplayBlocked(false))
-              .catch((e) => {
-                console.warn("[AUDIO] ❌ Autoplay blocked by browser policy:", e.message);
-                setAutoplayBlocked(true);
-                // Keep queued item at head so unlock gesture can replay it
-                audioQueueRef.current.unshift(nextItem);
-                isPlayingQueueRef.current = false;
-              });
-          } catch (err) {
-            console.error("[AUDIO] Failed to play audio:", err);
-            currentAudioRef.current = null;
-            isPlayingQueueRef.current = false;
-            playNextInQueue();
-          }
-        };
-
-        playNextInQueue();
+        console.log(
+          `[AUDIO QUEUE] Enqueued msg=${data.messageId} from=${data.senderName} lang=${data.targetListeningLanguage} queueSize=${audioQueueRef.current.length}`
+        );
+        drainQueue();
       }
     });
 
     return () => {
       if (speakerClearTimeoutRef.current) clearTimeout(speakerClearTimeoutRef.current);
+      drainAudioQueueRef.current = () => {};
       s.disconnect();
     };
     // NOTE: listeningLanguage intentionally excluded — changing language must
     // not tear down the socket/WebRTC session. Latest value is read via ref.
   }, [roomAccessState, roomId, user?.id || user?._id]);
 
-  // Step 3: Speech-pause-aware PCM audio capture via Web Audio API -> 16kHz mono WAV chunks for STT.
+  // Step 3: Continuous speech capture via AudioWorklet VAD (+ ScriptProcessor fallback) -> 16kHz mono WAV chunks.
   useEffect(() => {
     if (!socket || !mediaStreamRef.current || !isMicOn || !isMediaReady) return;
 
@@ -1100,23 +1155,13 @@ function LiveMeetingRoom() {
     const audioStream = new MediaStream([audioTracks[0]]);
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     const TARGET_RATE = 16000;
-    const SPEECH_FRAME_RMS = 0.009;
-    const PAUSE_FLUSH_MS = 550;
-    const MIN_SPEECH_MS = 600;
-    const MAX_CHUNK_MS = 3800;
-    const PRE_ROLL_FRAMES = 3;
 
     let audioCtx = null;
     let sourceNode = null;
+    let workletNode = null;
     let processorNode = null;
     let gainNode = null;
     let destroyed = false;
-    let pendingChunks = [];
-    let pendingSamples = 0;
-    let preRollFrames = [];
-    let inSpeech = false;
-    let speechMs = 0;
-    let silenceMs = 0;
 
     const resampleTo16k = (pcm, srcRate) => {
       if (srcRate === TARGET_RATE) return pcm;
@@ -1134,28 +1179,14 @@ function LiveMeetingRoom() {
       return out;
     };
 
-    const flushChunk = async (force = false) => {
-      if (pendingSamples === 0 || (destroyed && !force)) return;
-      const srcRate = audioCtx ? audioCtx.sampleRate : TARGET_RATE;
-      const pcm = new Float32Array(pendingSamples);
-      let offset = 0;
-      for (const c of pendingChunks) {
-        pcm.set(c, offset);
-        offset += c.length;
-      }
-      pendingChunks = [];
-      pendingSamples = 0;
-      inSpeech = false;
-      speechMs = 0;
-      silenceMs = 0;
+    const emitEncodedPcmSegment = async (pcm, srcRate, isFinalSegment = true, allowWhenDestroyed = false) => {
+      if (!pcm || pcm.length === 0 || (destroyed && !allowWhenDestroyed)) return;
+      const pcm16 = resampleTo16k(pcm, srcRate || TARGET_RATE);
 
-      const pcm16 = resampleTo16k(pcm, srcRate);
-
-      // Energy gate: skip near-silent chunks so STT never hallucinates from background noise
       let sumSq = 0;
       for (let i = 0; i < pcm16.length; i++) sumSq += pcm16[i] * pcm16[i];
       const rms = Math.sqrt(sumSq / pcm16.length);
-      if (rms < 0.008) {
+      if (rms < 0.0075) {
         return;
       }
 
@@ -1163,15 +1194,25 @@ function LiveMeetingRoom() {
         const wavBlob = encodeWavBlob(pcm16, TARGET_RATE);
         const base64Data = await blobToBase64(wavBlob);
         if (base64Data && base64Data.length > 300 && socketRef.current?.connected) {
-          console.log(`[Mic] 📡 Emitting WAV chunk (${Math.round(base64Data.length / 1024)}KB, 16kHz mono PCM, RMS=${rms.toFixed(4)})...`);
+          const durationSec = (pcm16.length / TARGET_RATE).toFixed(2);
+          console.log(
+            `[Mic] 📡 Emitting WAV segment (${durationSec}s, ${Math.round(base64Data.length / 1024)}KB, 16kHz PCM, RMS=${rms.toFixed(4)}, final=${isFinalSegment})`
+          );
           socketRef.current.emit("speech-audio-chunk", {
             roomId,
             audioBase64: base64Data,
             mimeType: "audio/wav",
+            isFinalSegment,
           });
         }
       } catch (err) {
         console.error("[Mic] WAV encode/emit failed:", err?.message || err);
+      }
+    };
+
+    const emitSpeechActivity = (speaking) => {
+      if (socketRef.current?.connected) {
+        socketRef.current.emit("speech-activity", { roomId, speaking: Boolean(speaking) });
       }
     };
 
@@ -1181,20 +1222,59 @@ function LiveMeetingRoom() {
       }
     };
 
-    try {
-      audioCtx = new AudioCtx();
-      resumeCaptureCtx();
-      window.addEventListener("pointerdown", resumeCaptureCtx);
-      window.addEventListener("keydown", resumeCaptureCtx);
+    // Fallback processor for environments without AudioWorklet
+    let fallbackCleanup = () => {};
+    const setupScriptProcessorFallback = () => {
+      const SPEECH_FRAME_RMS = 0.009;
+      const PAUSE_FLUSH_MS = 800;
+      const MIN_SPEECH_MS = 450;
+      const SOFT_SPLIT_MS = 4800;
+      const MAX_CHUNK_MS = 6400;
+      const PRE_ROLL_FRAMES = 4;
 
-      sourceNode = audioCtx.createMediaStreamSource(audioStream);
-      processorNode = audioCtx.createScriptProcessor(4096, 1, 1);
+      let pendingChunks = [];
+      let pendingSamples = 0;
+      let preRollFrames = [];
+      let inSpeech = false;
+      let speechMs = 0;
+      let silenceMs = 0;
+
+      processorNode = audioCtx.createScriptProcessor(2048, 1, 1);
       gainNode = audioCtx.createGain();
-      gainNode.gain.value = 0; // routes to destination without feedback so the processor fires
+      gainNode.gain.value = 0;
 
       sourceNode.connect(processorNode);
       processorNode.connect(gainNode);
       gainNode.connect(audioCtx.destination);
+
+      const flushFallback = (isFinalSegment, force = false) => {
+        if (pendingSamples === 0 || (destroyed && !force)) return;
+        const srcRate = audioCtx ? audioCtx.sampleRate : TARGET_RATE;
+        const pcm = new Float32Array(pendingSamples);
+        let offset = 0;
+        for (const c of pendingChunks) {
+          pcm.set(c, offset);
+          offset += c.length;
+        }
+
+        if (!isFinalSegment) {
+          // Retain last ~300ms frame(s) as overlap so next segment doesn't lose split syllable
+          const tailKeep = pendingChunks.slice(-2);
+          pendingChunks = tailKeep.map((c) => new Float32Array(c));
+          pendingSamples = pendingChunks.reduce((acc, c) => acc + c.length, 0);
+          speechMs = (pendingSamples / srcRate) * 1000;
+          silenceMs = 0;
+        } else {
+          pendingChunks = [];
+          pendingSamples = 0;
+          inSpeech = false;
+          speechMs = 0;
+          silenceMs = 0;
+          emitSpeechActivity(false);
+        }
+
+        emitEncodedPcmSegment(pcm, srcRate, isFinalSegment, force);
+      };
 
       processorNode.onaudioprocess = (e) => {
         if (destroyed) return;
@@ -1210,6 +1290,7 @@ function LiveMeetingRoom() {
           if (frameRms >= SPEECH_FRAME_RMS) {
             inSpeech = true;
             silenceMs = 0;
+            emitSpeechActivity(true);
             for (const pre of preRollFrames) {
               pendingChunks.push(pre);
               pendingSamples += pre.length;
@@ -1221,54 +1302,117 @@ function LiveMeetingRoom() {
             speechMs += frameDurationMs;
           } else {
             preRollFrames.push(frame);
-            if (preRollFrames.length > PRE_ROLL_FRAMES) {
-              preRollFrames.shift();
-            }
+            if (preRollFrames.length > PRE_ROLL_FRAMES) preRollFrames.shift();
           }
           return;
         }
 
         pendingChunks.push(frame);
         pendingSamples += frame.length;
-        speechMs += frameDurationMs;
-
         if (frameRms < SPEECH_FRAME_RMS) {
           silenceMs += frameDurationMs;
         } else {
           silenceMs = 0;
+          speechMs += frameDurationMs;
         }
 
         const totalMs = (pendingSamples / (audioCtx?.sampleRate || 48000)) * 1000;
-        if ((silenceMs >= PAUSE_FLUSH_MS && speechMs >= MIN_SPEECH_MS) || totalMs >= MAX_CHUNK_MS) {
-          flushChunk();
+        if (silenceMs >= PAUSE_FLUSH_MS) {
+          if (speechMs >= MIN_SPEECH_MS) {
+            flushFallback(true);
+          } else {
+            pendingChunks = [];
+            pendingSamples = 0;
+            inSpeech = false;
+            speechMs = 0;
+            silenceMs = 0;
+            emitSpeechActivity(false);
+          }
+        } else if ((totalMs >= SOFT_SPLIT_MS && frameRms < SPEECH_FRAME_RMS * 1.15) || totalMs >= MAX_CHUNK_MS) {
+          flushFallback(false);
         }
       };
 
-      console.log(`[Mic] 🎙️ VAD PCM capture started (${audioCtx.sampleRate}Hz -> ${TARGET_RATE}Hz WAV)`);
-    } catch (err) {
-      console.error("[Mic] PCM capture setup failed:", err);
-      destroyed = true;
-    }
+      fallbackCleanup = () => {
+        if (inSpeech && pendingSamples > 0) flushFallback(true, true);
+        pendingChunks = [];
+        pendingSamples = 0;
+        preRollFrames = [];
+      };
+
+      console.log(`[Mic] 🎙️ Fallback VAD PCM capture started (${audioCtx.sampleRate}Hz -> ${TARGET_RATE}Hz WAV)`);
+    };
+
+    const startCapture = async () => {
+      try {
+        audioCtx = new AudioCtx();
+        resumeCaptureCtx();
+        window.addEventListener("pointerdown", resumeCaptureCtx, { passive: true });
+        window.addEventListener("keydown", resumeCaptureCtx);
+
+        sourceNode = audioCtx.createMediaStreamSource(audioStream);
+
+        if (audioCtx.audioWorklet && typeof AudioWorkletNode !== "undefined") {
+          try {
+            await audioCtx.audioWorklet.addModule("/vad-processor.js");
+            if (destroyed) return;
+
+            workletNode = new AudioWorkletNode(audioCtx, "lingualive-vad-processor");
+            gainNode = audioCtx.createGain();
+            gainNode.gain.value = 0;
+
+            workletNode.port.onmessage = (event) => {
+              if (destroyed) return;
+              const data = event.data;
+              if (!data) return;
+              if (data.type === "activity") {
+                emitSpeechActivity(data.speaking);
+              } else if (data.type === "segment" && data.pcm) {
+                emitEncodedPcmSegment(data.pcm, data.sampleRate || audioCtx.sampleRate, data.isFinalSegment);
+              }
+            };
+
+            sourceNode.connect(workletNode);
+            workletNode.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            console.log(`[Mic] 🎙️ AudioWorklet continuous VAD capture started (${audioCtx.sampleRate}Hz -> ${TARGET_RATE}Hz WAV)`);
+            return;
+          } catch (workletErr) {
+            console.warn("[Mic] AudioWorklet init failed, switching to fallback processor:", workletErr?.message || workletErr);
+          }
+        }
+
+        if (!destroyed) {
+          setupScriptProcessorFallback();
+        }
+      } catch (err) {
+        console.error("[Mic] PCM capture setup failed:", err);
+        destroyed = true;
+      }
+    };
+
+    startCapture();
 
     return () => {
-      if (inSpeech && pendingSamples > 0) {
-        flushChunk(true);
-      }
+      try {
+        workletNode?.port?.postMessage?.({ type: "flush" });
+      } catch (_) {}
+      fallbackCleanup();
       destroyed = true;
       window.removeEventListener("pointerdown", resumeCaptureCtx);
       window.removeEventListener("keydown", resumeCaptureCtx);
+      try { if (workletNode) workletNode.port.onmessage = null; } catch (_) {}
+      try { if (workletNode) workletNode.disconnect(); } catch (_) {}
       try { if (processorNode) processorNode.onaudioprocess = null; } catch (_) {}
       try { if (processorNode) processorNode.disconnect(); } catch (_) {}
       try { if (sourceNode) sourceNode.disconnect(); } catch (_) {}
       try { if (gainNode) gainNode.disconnect(); } catch (_) {}
-      try { if (audioCtx) audioCtx.close(); } catch (_) {}
-      pendingChunks = [];
-      pendingSamples = 0;
-      preRollFrames = [];
+      try { if (audioCtx && audioCtx.state !== "closed") audioCtx.close(); } catch (_) {}
     };
   }, [socket, isMicOn, isMediaReady, roomId]);
 
   const handleLanguageChange = (newLang) => {
+    unlockAudioOnUserGesture();
     setListeningLanguage(newLang);
     if (socketRef.current) {
       socketRef.current.emit("change-listening-language", { roomId, listeningLanguage: newLang });
@@ -1276,6 +1420,7 @@ function LiveMeetingRoom() {
   };
 
   const toggleMic = () => {
+    unlockAudioOnUserGesture();
     if (mediaStreamRef.current) {
       const audioTrack = mediaStreamRef.current.getAudioTracks()[0];
       if (audioTrack) {
@@ -1298,6 +1443,7 @@ function LiveMeetingRoom() {
   };
 
   const toggleVideo = () => {
+    unlockAudioOnUserGesture();
     if (mediaStreamRef.current) {
       const videoTrack = mediaStreamRef.current.getVideoTracks()[0];
       if (videoTrack) {
@@ -1466,20 +1612,37 @@ function LiveMeetingRoom() {
 
   const playLogAudio = (log) => {
     if (!log.audioBase64) return;
+    unlockAudioOnUserGesture();
     try {
-      if (currentAudioRef.current) {
-        currentAudioRef.current.pause();
-        currentAudioRef.current.currentTime = 0;
-      }
-      const audio = new Audio(`data:${log.mimeType || "audio/mpeg"};base64,${log.audioBase64}`);
-      audio.volume = 0.9;
-      currentAudioRef.current = audio;
-      audio.play().catch((e) => console.warn("[AUDIO] Replay blocked:", e.message));
-      audio.onended = () => {
-        currentAudioRef.current = null;
-      };
+      playbackHandleRef.current?.stop?.();
+      isPlayingQueueRef.current = true;
+      playTranslatedAudio({
+        audioBase64: log.audioBase64,
+        mimeType: log.mimeType || "audio/mpeg",
+        volume: 0.95,
+        onEnded: () => {
+          playbackHandleRef.current = null;
+          isPlayingQueueRef.current = false;
+          drainAudioQueueRef.current();
+        },
+        onBlocked: (reason) => {
+          console.warn("[AUDIO] Replay blocked:", reason);
+          playbackHandleRef.current = null;
+          isPlayingQueueRef.current = false;
+          setAutoplayBlocked(true);
+        },
+        onError: (err) => {
+          console.error("[AUDIO] Replay failed:", err);
+          playbackHandleRef.current = null;
+          isPlayingQueueRef.current = false;
+          drainAudioQueueRef.current();
+        },
+      }).then((handle) => {
+        playbackHandleRef.current = handle;
+      });
     } catch (e) {
       console.error("[AUDIO] Replay failed:", e);
+      isPlayingQueueRef.current = false;
     }
   };
 
@@ -1513,6 +1676,7 @@ function LiveMeetingRoom() {
 
   const handleVerifyGatePassword = async (e) => {
     e.preventDefault();
+    unlockAudioOnUserGesture();
     if (!gatePassword.trim()) {
       setGateError("Please enter the meeting password.");
       return;
@@ -2067,15 +2231,11 @@ function LiveMeetingRoom() {
               <StatusIndicator aiStatus={aiStatus} />
               {autoplayBlocked && (
                 <button
-                  onClick={() => {
-                    if (audioContextRef.current) audioContextRef.current.resume();
-                    if (currentAudioRef.current && currentAudioRef.current.paused) {
-                      currentAudioRef.current
-                        .play()
-                        .then(() => setAutoplayBlocked(false))
-                        .catch((e) => console.warn("[AUDIO] Retry play still blocked:", e.message));
-                    } else {
+                  onClick={async () => {
+                    const { unlocked } = await unlockAudioOnUserGesture();
+                    if (unlocked) {
                       setAutoplayBlocked(false);
+                      drainAudioQueueRef.current();
                     }
                   }}
                   className="flex items-center gap-1 rounded-lg bg-amber-500/20 border border-amber-500/30 px-2 py-1 text-[10px] font-bold text-amber-300 hover:bg-amber-500/30 transition-all cursor-pointer animate-pulse shrink-0"

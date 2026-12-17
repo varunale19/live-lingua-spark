@@ -1,0 +1,49 @@
+﻿Language Name,Language Code,Native Name,Region,Test Samples,BLEU,ROUGE-1,ROUGE-2,ROUGE-L,Source Languages Tested,Tokenizer Strategy,Avg Latency (ms)
+Telugu,te,తెలుగు,Indian,10,10.64,43.37,19.75,38.75,English (en) | Japanese (ja),sacrebleu:intl,4454.4
+Hindi,hi,हिन्दी,Indian,10,15.19,45.19,20.84,37.29,English (en) | Chinese (zh),sacrebleu:intl,2670.8
+Tamil,ta,தமிழ்,Indian,10,5.39,40.79,13.44,32.03,English (en) | Korean (ko),sacrebleu:intl,8369.5
+Kannada,kn,ಕನ್ನಡ,Indian,10,10.74,43.81,15.78,41.35,English (en) | Arabic (ar),sacrebleu:intl,5021.3
+Malayalam,ml,മലയാളം,Indian,10,9.39,42.98,12.57,37.49,English (en) | Russian (ru),sacrebleu:intl,5455
+Bengali,bn,বাংলা,Indian,10,8.08,36.15,16.63,31.13,English (en) | Turkish (tr),sacrebleu:intl,6195
+Marathi,mr,मराठी,Indian,10,5.90,37.78,12.80,32.80,English (en) | Dutch (nl),sacrebleu:intl,7601.5
+Gujarati,gu,ગુજરાતી,Indian,10,13.22,45.86,18.93,40.24,English (en) | Polish (pl),sacrebleu:intl,2920.3
+Punjabi,pa,ਪੰਜਾਬੀ,Indian,10,21.88,55.91,34.06,52.79,English (en) | Swedish (sv),sacrebleu:intl,4451.1
+Odia,or,ଓଡ଼ିଆ,Indian,10,7.05,28.94,11.72,26.71,English (en) | Indonesian (id),sacrebleu:intl,5627.2
+Urdu,ur,اردو,Indian,10,26.49,63.80,36.82,52.79,English (en) | Vietnamese (vi),sacrebleu:intl,4023.1
+Assamese,as,অসমীয়া,Indian,10,4.04,32.91,10.12,30.56,English (en) | Filipino (fil),sacrebleu:intl,4434.8
+English,en,English,International,10,26.84,62.51,35.85,53.44,Hindi (hi) | Japanese (ja),sacrebleu:intl,6995.9
+Spanish,es,Español,International,10,23.55,55.44,30.16,51.41,English (en) | Ukrainian (uk),sacrebleu:intl,4388.2
+French,fr,Français,International,10,46.25,71.90,50.82,70.10,English (en) | Greek (el),sacrebleu:intl,3542.2
+German,de,Deutsch,International,10,22.16,53.04,30.42,45.62,English (en) | Czech (cs),sacrebleu:intl,4779.8
+Italian,it,Italiano,International,10,10.96,39.85,22.26,35.97,English (en) | Finnish (fi),sacrebleu:intl,8283.9
+Portuguese,pt,Português,International,10,38.37,73.20,48.15,69.11,English (en) | Romanian (ro),sacrebleu:intl,3385.6
+Japanese,ja,日本語,International,10,19.28,60.35,31.88,51.79,English (en) | Danish (da),icu_word_preseg+sacrebleu:none,2939.1
+Chinese,zh,中文 (Mandarin),International,10,32.32,61.30,37.13,57.26,English (en) | Bulgarian (bg),sacrebleu:zh,4650
+Korean,ko,한국어,International,10,1.68,31.07,4.20,28.14,English (en) | Malay (ms),sacrebleu:intl,4365.3
+Arabic,ar,العربية,International,10,21.39,51.72,26.70,51.34,English (en) | Hungarian (hu),sacrebleu:intl,2557.4
+Russian,ru,Русский,International,10,27.11,57.08,40.89,51.33,English (en) | Norwegian (no),sacrebleu:intl,4072.5
+Turkish,tr,Türkçe,International,10,25.93,60.34,35.64,57.09,English (en) | Slovak (sk),sacrebleu:intl,3737.4
+Dutch,nl,Nederlands,International,10,27.76,62.56,33.78,52.91,English (en) | Croatian (hr),sacrebleu:intl,4708.1
+Polish,pl,Polski,International,10,19.13,44.03,22.28,38.91,English (en) | Hebrew (he),sacrebleu:intl,5912.3
+Swedish,sv,Svenska,International,10,29.85,58.57,37.05,57.87,English (en) | Thai (th),sacrebleu:intl,6392.6
+Indonesian,id,Bahasa Indonesia,International,10,26.55,63.83,36.38,57.23,English (en) | Telugu (te),sacrebleu:intl,3810
+Vietnamese,vi,Tiếng Việt,International,10,30.02,64.55,40.04,55.70,English (en) | Hindi (hi),sacrebleu:intl,4271.3
+Filipino,fil,Filipino (Tagalog),International,10,20.71,58.60,28.94,51.59,English (en) | Tamil (ta),sacrebleu:intl,2138
+Ukrainian,uk,Українська,International,10,17.67,50.16,25.40,42.57,English (en) | Kannada (kn),sacrebleu:intl,4954.7
+Greek,el,Ελληνικά,International,10,18.23,55.11,29.93,50.56,English (en) | Malayalam (ml),sacrebleu:intl,4425.6
+Czech,cs,Čeština,International,10,18.27,48.89,25.64,46.08,English (en) | Bengali (bn),sacrebleu:intl,3782.5
+Finnish,fi,Suomi,International,10,13.42,36.72,16.86,34.03,English (en) | Marathi (mr),sacrebleu:intl,5231.1
+Romanian,ro,Română,International,10,28.92,65.27,41.42,62.70,English (en) | Gujarati (gu),sacrebleu:intl,3414
+Danish,da,Dansk,International,10,38.78,62.91,40.59,59.47,English (en) | Punjabi (pa),sacrebleu:intl,4578.9
+Bulgarian,bg,Български,International,10,18.80,55.31,26.02,44.30,English (en) | Odia (or),sacrebleu:intl,4126.9
+Malay,ms,Bahasa Melayu,International,10,25.25,65.09,37.35,59.89,English (en) | Urdu (ur),sacrebleu:intl,3803.3
+Hungarian,hu,Magyar,International,10,11.48,43.26,16.10,36.56,English (en) | Assamese (as),sacrebleu:intl,3126.9
+Norwegian,no,Norsk,International,10,29.20,60.45,34.98,58.58,English (en) | Spanish (es),sacrebleu:intl,3339.4
+Slovak,sk,Slovenčina,International,10,26.91,62.87,40.62,59.06,English (en) | French (fr),sacrebleu:intl,3324.1
+Croatian,hr,Hrvatski,International,10,22.94,56.01,30.69,49.40,English (en) | German (de),sacrebleu:intl,3068.5
+Hebrew,he,עברית,International,10,11.95,43.86,18.61,41.23,English (en) | Italian (it),sacrebleu:intl,2616
+Thai,th,ไทย,International,10,26.94,61.48,35.73,51.47,English (en) | Portuguese (pt),icu_word_preseg+sacrebleu:none,2974.9
+
+OVERALL (Macro Avg Across 88 Language Pairs),ALL (44),-,All,440,19.97,52.61,28.09,47.42,88 unique (source -> target) pairs,"Language-specific (intl / zh / ICU ja,th)",
+OVERALL (Macro Avg Across 44 Target Languages),ALL (44),-,All,440,20.38,52.61,28.09,47.42,44 target languages,"Language-specific (intl / zh / ICU ja,th)",
+OVERALL (Micro / Corpus Level),ALL (44),-,All,440,22.61,52.61,28.09,47.42,All 440 evaluated samples,Unified per-target tokenized SacreBLEU + sample ROUGE mean,

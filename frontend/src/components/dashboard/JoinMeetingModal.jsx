@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { useAuth } from "../../context/AuthContext";
 import { LANGUAGES, normalizeLanguage, filterLanguages } from "../../config/languages";
 import { authFetch } from "../../lib/apiClient";
+import { unlockAudioOnUserGesture } from "../../lib/audioUnlock";
 
 export const JoinMeetingModal = ({
   isOpen,
@@ -72,6 +73,7 @@ export const JoinMeetingModal = ({
   };
 
   const handleJoin = async () => {
+    unlockAudioOnUserGesture();
     setIsVerifying(true);
     try {
       const selectedLangObj = normalizeLanguage(listeningLanguage);
@@ -88,7 +90,10 @@ export const JoinMeetingModal = ({
       if (data.success) {
         sessionStorage.setItem(
           `lingualive-meeting-${meetingId.trim()}`,
-          JSON.stringify({ password: password.trim() })
+          JSON.stringify({
+            password: password.trim(),
+            listeningLanguage: selectedLangObj.name,
+          })
         );
         onSuccess(meetingId.trim(), selectedLangObj.name);
         onClose();

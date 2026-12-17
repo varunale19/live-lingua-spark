@@ -9,6 +9,7 @@ import { CreateMeetingModal } from "../components/dashboard/CreateMeetingModal";
 import { JoinMeetingModal } from "../components/dashboard/JoinMeetingModal";
 import { NotificationBell } from "../components/dashboard/NotificationBell";
 import { authFetch } from "../lib/apiClient";
+import { unlockAudioOnUserGesture } from "../lib/audioUnlock";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({
@@ -150,10 +151,12 @@ function Dashboard() {
   };
 
   const handleStartMeeting = (meeting) => {
+    unlockAudioOnUserGesture();
     navigate({ to: "/room", search: { id: meeting.meetingId } });
   };
 
   const handleJoinMeetingSuccess = (roomId) => {
+    unlockAudioOnUserGesture();
     navigate({ to: "/room", search: { id: roomId } });
   };
 
