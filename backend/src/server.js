@@ -129,16 +129,38 @@ let globalUtteranceCounter = 0;
 const audioChunkRateLimit = new Map();
 const MAX_AUDIO_CHUNKS_PER_MINUTE = 120;
 
-// Per-speaker FIFO processing queues & intelligent transcript buffers
+// Per-speaker FIFO STT + independent Delivery queues & intelligent transcript buffers
+// Keeping STT and Delivery on separate per-speaker FIFO queues lets Segment N+1 start Gemini STT
+// immediately while Segment N finishes Translation + TTS in parallel.
 const socketProcessingQueues = new Map();
-const pendingTranscriptBuffers = new Map(); // socket.id -> { text, lang, langCode, confidence, segmentCount, timer, firstChunkAt, lastChunkAt, roomId, speaker }
+const socketDeliveryQueues = new Map();
+const socketPendingSttCount = new Map();
+const pendingTranscriptBuffers = new Map(); // socket.id -> { text, lang, langCode, confidence, segmentCount, timer, firstChunkAt, firstBufferedAt, clientCreatedAtMs, lastChunkAt, roomId, speaker }
 const activeSpeechSockets = new Map(); // socket.id -> { speaking: boolean, updatedAt: number }
 const lastDeliveredTranscripts = new Map(); // socket.id -> { text, at }
-const PAUSE_FLUSH_DELAY_MS = 700;
-const CONTINUOUS_FLUSH_DELAY_MS = 2800;
-const PENDING_TRANSCRIPT_MAX_DURATION_MS = 16000;
-const PENDING_TRANSCRIPT_MAX_SEGMENTS = 4;
+const PAUSE_FLUSH_DELAY_MS = 450;
+const CONTINUOUS_FLUSH_DELAY_MS = 1400;
+const PENDING_TRANSCRIPT_MAX_DURATION_MS = 8000;
+const PENDING_TRANSCRIPT_MAX_SEGMENTS = 2;
 const SENTENCE_END_REGEX = /[.!?…।؟]["')\]]*$/;
+
+/**
+ * Splits off completed sentence(s) ending at a sentence terminator while retaining any
+ * incomplete trailing clause in the buffer so listeners hear completed sentences right away.
+ */
+function splitCompletedSentences(text) {
+  const clean = (text || "").trim();
+  if (!clean) return { completed: "", remainder: "" };
+  const matches = [...clean.matchAll(/[.!?…।؟]["')\]]*(?=\s|$)/g)];
+  if (matches.length === 0) {
+    return { completed: "", remainder: clean };
+  }
+  const last = matches[matches.length - 1];
+  const splitPos = last.index + last[0].length;
+  const completed = clean.slice(0, splitPos).trim();
+  const remainder = clean.slice(splitPos).trim();
+  return { completed, remainder };
+}
 
 /**
  * Merges consecutive continuous-speech transcripts while removing 1..4 overlapping boundary words
@@ -182,6 +204,17 @@ function enqueueSocketTask(socketId, taskFn) {
       console.error(`[Queue Error] socketId=${socketId}:`, err?.message || err);
     });
   socketProcessingQueues.set(socketId, next);
+  return next;
+}
+
+function enqueueDeliveryTask(socketId, taskFn) {
+  const prev = socketDeliveryQueues.get(socketId) || Promise.resolve();
+  const next = prev
+    .then(() => taskFn())
+    .catch((err) => {
+      console.error(`[Delivery Queue Error] socketId=${socketId}:`, err?.message || err);
+    });
+  socketDeliveryQueues.set(socketId, next);
   return next;
 }
 
@@ -474,6 +507,7 @@ io.on("connection", (socket) => {
     detectedSpokenLang,
     detectedConfidence = "high",
     utteranceStartAt,
+    pipelineMeta = {},
   }) {
     const cleanText = (rawTranscript || "").trim();
     if (!cleanText) return;
@@ -593,8 +627,12 @@ io.on("connection", (socket) => {
         return;
       }
 
+      const translationCompletedAtMs = Date.now();
       console.log(
         `[TRANSLATION RESULT] utteranceId=${currentUtteranceId} speakerId=${speakerId} sourceLang=${detectedSpokenLang} targetLang=${targetLang} model=${translationResult.modelUsed} durationMs=${translationResult.durationMs} success=true`
+      );
+      console.log(
+        `[TIMING] stage=TRANSLATION_COMPLETED utteranceId=${currentUtteranceId} targetLang=${targetLang} translationMs=${translationResult.durationMs} serverElapsedMs=${translationCompletedAtMs - utteranceStartAt}`
       );
 
       const translatedText = translationResult.translatedText;
@@ -613,6 +651,8 @@ io.on("connection", (socket) => {
 
       let ttsAudioBase64 = "";
       let ttsMime = "audio/mpeg";
+      let ttsDurationMs = 0;
+      let ttsProvider = "none";
       if (!skipTts) {
         console.log(
           `[TTS START] utteranceId=${currentUtteranceId} speakerId=${speakerId} sourceLang=${detectedSpokenLang} targetLang=${targetLang}`
@@ -620,23 +660,30 @@ io.on("connection", (socket) => {
         const tts = await generateElevenLabsVoice(translatedText, targetLang);
         ttsAudioBase64 = tts.audioBase64 || "";
         ttsMime = tts.mimeType || "audio/mpeg";
+        ttsDurationMs = tts.durationMs || 0;
+        ttsProvider = tts.provider || "none";
 
         if (tts.error || !ttsAudioBase64) {
           console.error(
-            `[PIPELINE ERROR] stage=TTS utteranceId=${currentUtteranceId} speakerId=${speakerId} sourceLang=${detectedSpokenLang} targetLang=${targetLang} durationMs=${tts.durationMs || 0} success=false error="${tts.error || "Empty TTS audio"}"`
+            `[PIPELINE ERROR] stage=TTS utteranceId=${currentUtteranceId} speakerId=${speakerId} sourceLang=${detectedSpokenLang} targetLang=${targetLang} durationMs=${ttsDurationMs} success=false error="${tts.error || "Empty TTS audio"}"`
           );
         } else {
           const audioBytes = Math.round((ttsAudioBase64.length * 3) / 4);
           console.log(
-            `[TTS RESULT] utteranceId=${currentUtteranceId} speakerId=${speakerId} sourceLang=${detectedSpokenLang} targetLang=${targetLang} provider=${tts.provider} bytes=${audioBytes} durationMs=${tts.durationMs} success=true`
+            `[TTS RESULT] utteranceId=${currentUtteranceId} speakerId=${speakerId} sourceLang=${detectedSpokenLang} targetLang=${targetLang} provider=${ttsProvider} bytes=${audioBytes} durationMs=${ttsDurationMs} success=true`
+          );
+          console.log(
+            `[TIMING] stage=TTS_COMPLETED utteranceId=${currentUtteranceId} targetLang=${targetLang} provider=${ttsProvider} ttsMs=${ttsDurationMs} serverElapsedMs=${Date.now() - utteranceStartAt}`
           );
         }
       }
 
+      const ttsCompletedAtMs = Date.now();
       for (const recipient of recipients) {
         const isSelfDelivery = Boolean(recipient.isSelfDelivery);
         const targetUserId = recipient.userId || recipient.socketId;
         const messageId = generateUniqueMessageId();
+        const deliveredAtMs = Date.now();
 
         io.to(recipient.socketId).emit("translated-speech-delivered", {
           messageId,
@@ -652,12 +699,25 @@ io.on("connection", (socket) => {
           mimeType: ttsMime,
           targetListeningLanguage: targetLang,
           isSpeaker: isSelfDelivery,
+          timings: {
+            ...pipelineMeta,
+            backendReceivedAtMs: utteranceStartAt,
+            translationDurationMs: translationResult.durationMs || 0,
+            translationCompletedAtMs,
+            ttsDurationMs,
+            ttsCompletedAtMs,
+            deliveredAtMs,
+            serverTotalMs: deliveredAtMs - utteranceStartAt,
+          },
           timestamp: new Date().toISOString(),
         });
 
         anySuccess = true;
         console.log(
-          `[DELIVERY SUCCESS] utteranceId=${currentUtteranceId} speakerId=${speakerId} recipientId=${targetUserId} socket=${recipient.socketId} sourceLang=${detectedSpokenLang} targetLang=${targetLang} hasAudio=${Boolean(ttsAudioBase64)} totalDurationMs=${Date.now() - utteranceStartAt} success=true`
+          `[DELIVERY SUCCESS] utteranceId=${currentUtteranceId} speakerId=${speakerId} recipientId=${targetUserId} socket=${recipient.socketId} sourceLang=${detectedSpokenLang} targetLang=${targetLang} hasAudio=${Boolean(ttsAudioBase64)} totalDurationMs=${deliveredAtMs - utteranceStartAt} success=true`
+        );
+        console.log(
+          `[TIMING] stage=AUDIO_DELIVERED utteranceId=${currentUtteranceId} recipientId=${targetUserId} targetLang=${targetLang} serverTotalMs=${deliveredAtMs - utteranceStartAt}${pipelineMeta?.clientCreatedAtMs ? ` createToDeliveryMs=${deliveredAtMs - pipelineMeta.clientCreatedAtMs}` : ""}`
         );
       }
     };
@@ -699,9 +759,15 @@ io.on("connection", (socket) => {
       clearTimeout(buf.timer);
       buf.timer = null;
     }
+    // If another segment from this speaker is already queued/running STT, hold the
+    // incomplete trailing fragment briefly so it can merge cleanly across boundary overlap.
+    if ((socketPendingSttCount.get(socketId) || 0) > 0) {
+      buf.timer = setTimeout(() => flushPendingBufferForSocket(socketId), 400);
+      return;
+    }
     pendingTranscriptBuffers.delete(socketId);
 
-    enqueueSocketTask(socketId, () =>
+    enqueueDeliveryTask(socketId, () =>
       deliverFinalUtterance({
         socketId,
         cleanRoomId: buf.roomId,
@@ -713,6 +779,7 @@ io.on("connection", (socket) => {
         detectedSpokenLang: buf.lang,
         detectedConfidence: buf.confidence,
         utteranceStartAt: buf.firstChunkAt,
+        pipelineMeta: buf.pipelineMeta || {},
       })
     );
   }
@@ -747,9 +814,12 @@ io.on("connection", (socket) => {
     textPrompt,
     utteranceId,
     isFinalSegment = true,
+    clientCreatedAtMs = null,
+    clientTransmittedAtMs = null,
   }) => {
     if (!roomId) return;
     const cleanRoomId = roomId.trim();
+    const backendSocketArrivalMs = Date.now();
 
     // Rate limiting check
     const now = Date.now();
@@ -770,8 +840,13 @@ io.on("connection", (socket) => {
       return;
     }
 
+    // Track how many STT chunks are currently queued/running for this socket so pending
+    // incomplete fragments aren't flushed prematurely before a queued next chunk completes STT.
+    socketPendingSttCount.set(socket.id, (socketPendingSttCount.get(socket.id) || 0) + 1);
+
     // Enqueue per-socket processing sequentially so chunks never overtake each other out of order
     enqueueSocketTask(socket.id, async () => {
+      try {
       const utteranceStartAt = Date.now();
       const participantsList = roomsMap.get(cleanRoomId) || [];
       const speaker = participantsList.find((p) => p.socketId === socket.id);
@@ -788,11 +863,18 @@ io.on("connection", (socket) => {
       console.log(
         `[AUDIO RECEIVED] utteranceId=${currentUtteranceId} speakerId=${speakerId} mime=${incomingMime} bytes=${buffer ? buffer.length : 0}`
       );
+      if (clientCreatedAtMs || clientTransmittedAtMs) {
+        console.log(
+          `[TIMING] stage=SEGMENT_RECEIVED utteranceId=${currentUtteranceId} createToBackendMs=${clientCreatedAtMs ? backendSocketArrivalMs - clientCreatedAtMs : "na"} txToBackendMs=${clientTransmittedAtMs ? backendSocketArrivalMs - clientTransmittedAtMs : "na"} queueWaitMs=${backendSocketArrivalMs > 0 ? utteranceStartAt - backendSocketArrivalMs : 0}`
+        );
+      }
 
       let rawTranscript = "";
       let detectedSpokenLang = "Unknown";
       let detectedLangCode = "";
       let detectedConfidence = "medium";
+      let sttDurationMs = 0;
+      let sttCompletedAtMs = utteranceStartAt;
 
       if (buffer) {
         // Server-side PCM energy gate so silent/corrupt WAV chunks never trigger STT hallucinations
@@ -834,6 +916,8 @@ io.on("connection", (socket) => {
         });
 
         const sttResult = await transcribeAudioWithGemini(buffer, incomingMime, continuityContext);
+        sttDurationMs = sttResult.durationMs || 0;
+        sttCompletedAtMs = Date.now();
 
         if (sttResult.error) {
           console.error(
@@ -859,7 +943,10 @@ io.on("connection", (socket) => {
         detectedConfidence = sttResult.confidence || "medium";
 
         console.log(
-          `[STT RESULT] utteranceId=${currentUtteranceId} speakerId=${speakerId} model=${sttResult.modelUsed} durationMs=${sttResult.durationMs} success=${Boolean(rawTranscript)} chars=${rawTranscript.length}`
+          `[STT RESULT] utteranceId=${currentUtteranceId} speakerId=${speakerId} model=${sttResult.modelUsed} durationMs=${sttDurationMs} success=${Boolean(rawTranscript)} chars=${rawTranscript.length}`
+        );
+        console.log(
+          `[TIMING] stage=STT_COMPLETED utteranceId=${currentUtteranceId} model=${sttResult.modelUsed} sttMs=${sttDurationMs}${clientCreatedAtMs ? ` elapsedFromCreateMs=${sttCompletedAtMs - clientCreatedAtMs}` : ""}`
         );
         console.log(
           `[LANGUAGE DETECTED] utteranceId=${currentUtteranceId} speakerId=${speakerId} sourceLang=${detectedSpokenLang} code=${detectedLangCode || "unknown"} confidence=${detectedConfidence}`
@@ -891,9 +978,10 @@ io.on("connection", (socket) => {
       }
 
       // Intelligent continuous transcript buffering & overlap-aware merging:
-      // - If frontend VAD indicated an ongoing speech segment (isFinalSegment === false) without
-      //   sentence-ending punctuation, buffer and merge consecutive segments up to max duration/count.
-      // - If VAD marked sentence pause (isFinalSegment === true) or punctuation ended the clause, flush!
+      // - When VAD marks pause/end-of-utterance (isFinalSegment === true), flush immediately to delivery queue!
+      // - During continuous speech (isFinalSegment === false), if mergedText already ends a complete
+      //   sentence, flush all completed sentences right away and retain ONLY any incomplete trailing clause!
+      // - Otherwise buffer up to 2 segments / 8s max while next segment captures in parallel.
       const existingBuf = pendingTranscriptBuffers.get(socket.id);
       if (existingBuf?.timer) {
         clearTimeout(existingBuf.timer);
@@ -904,7 +992,10 @@ io.on("connection", (socket) => {
         : rawTranscript;
       const segmentCount = (existingBuf?.segmentCount || 0) + 1;
       const firstChunkAt = existingBuf ? existingBuf.firstChunkAt : utteranceStartAt;
-      const bufferAgeMs = Date.now() - firstChunkAt;
+      const firstBufferedAt = existingBuf?.firstBufferedAt || Date.now();
+      const earliestClientCreatedAtMs = existingBuf?.clientCreatedAtMs || clientCreatedAtMs || null;
+      // Measure time actually spent waiting in transcript buffer (never penalize a slow initial STT request)
+      const bufferAgeMs = existingBuf ? Date.now() - firstBufferedAt : 0;
 
       const resolvedMatrix = resolveMatrixLanguage(
         mergedText,
@@ -922,33 +1013,84 @@ io.on("connection", (socket) => {
       const speechState = activeSpeechSockets.get(socket.id);
       const isActivelySpeaking =
         !isFinalSegment ||
-        Boolean(speechState?.speaking && Date.now() - speechState.updatedAt < 8000);
+        Boolean(speechState?.speaking && Date.now() - speechState.updatedAt < 6000);
 
-      const hasPunctuationEnd = SENTENCE_END_REGEX.test(rawTranscript);
+      const { completed, remainder } = splitCompletedSentences(mergedText);
       const hitCap =
-        bufferAgeMs >= PENDING_TRANSCRIPT_MAX_DURATION_MS ||
-        segmentCount >= PENDING_TRANSCRIPT_MAX_SEGMENTS;
+        Boolean(existingBuf) &&
+        (bufferAgeMs >= PENDING_TRANSCRIPT_MAX_DURATION_MS ||
+          segmentCount >= PENDING_TRANSCRIPT_MAX_SEGMENTS);
 
-      const shouldFlushNow =
-        Boolean(textPrompt) ||
-        hitCap ||
-        (isFinalSegment && (!speechState?.speaking || hasPunctuationEnd)) ||
-        (hasPunctuationEnd && isFinalSegment);
+      const pipelineMeta = {
+        clientCreatedAtMs: earliestClientCreatedAtMs,
+        clientTransmittedAtMs,
+        sttDurationMs,
+        sttCompletedAtMs,
+      };
 
-      if (shouldFlushNow) {
+      // Dispatch completed sentences on independent FIFO delivery queue so STT of the next chunk isn't blocked!
+      if (Boolean(textPrompt) || isFinalSegment || hitCap) {
         pendingTranscriptBuffers.delete(socket.id);
-        await deliverFinalUtterance({
-          socketId: socket.id,
-          cleanRoomId,
-          currentUtteranceId,
-          speakerId,
-          speakerName,
-          speakerListeningLanguage,
-          rawTranscript: mergedText,
-          detectedSpokenLang: effectiveLang,
-          detectedConfidence: effectiveConfidence,
-          utteranceStartAt: firstChunkAt,
-        });
+        enqueueDeliveryTask(socket.id, () =>
+          deliverFinalUtterance({
+            socketId: socket.id,
+            cleanRoomId,
+            currentUtteranceId,
+            speakerId,
+            speakerName,
+            speakerListeningLanguage,
+            rawTranscript: mergedText,
+            detectedSpokenLang: effectiveLang,
+            detectedConfidence: effectiveConfidence,
+            utteranceStartAt: firstChunkAt,
+            pipelineMeta,
+          })
+        );
+      } else if (completed) {
+        // Deliver finished sentence(s) immediately; keep only incomplete trailing clause for continuity
+        enqueueDeliveryTask(socket.id, () =>
+          deliverFinalUtterance({
+            socketId: socket.id,
+            cleanRoomId,
+            currentUtteranceId,
+            speakerId,
+            speakerName,
+            speakerListeningLanguage,
+            rawTranscript: completed,
+            detectedSpokenLang: effectiveLang,
+            detectedConfidence: effectiveConfidence,
+            utteranceStartAt: firstChunkAt,
+            pipelineMeta,
+          })
+        );
+
+        if (remainder) {
+          const flushDelay = isActivelySpeaking ? CONTINUOUS_FLUSH_DELAY_MS : PAUSE_FLUSH_DELAY_MS;
+          const timer = setTimeout(() => {
+            flushPendingBufferForSocket(socket.id);
+          }, flushDelay);
+
+          pendingTranscriptBuffers.set(socket.id, {
+            text: remainder,
+            lang: effectiveLang,
+            langCode: effectiveLangCode,
+            confidence: effectiveConfidence,
+            segmentCount: 1,
+            timer,
+            firstChunkAt: Date.now(),
+            firstBufferedAt: Date.now(),
+            clientCreatedAtMs,
+            pipelineMeta,
+            lastChunkAt: Date.now(),
+            roomId: cleanRoomId,
+            utteranceId: currentUtteranceId,
+            speakerId,
+            speakerName,
+            speakerListeningLanguage,
+          });
+        } else {
+          pendingTranscriptBuffers.delete(socket.id);
+        }
       } else {
         const flushDelay = isActivelySpeaking
           ? CONTINUOUS_FLUSH_DELAY_MS
@@ -968,6 +1110,9 @@ io.on("connection", (socket) => {
           segmentCount,
           timer,
           firstChunkAt,
+          firstBufferedAt,
+          clientCreatedAtMs: earliestClientCreatedAtMs,
+          pipelineMeta,
           lastChunkAt: Date.now(),
           roomId: cleanRoomId,
           utteranceId: currentUtteranceId,
@@ -975,6 +1120,14 @@ io.on("connection", (socket) => {
           speakerName,
           speakerListeningLanguage,
         });
+      }
+      } finally {
+        const remaining = (socketPendingSttCount.get(socket.id) || 1) - 1;
+        if (remaining > 0) {
+          socketPendingSttCount.set(socket.id, remaining);
+        } else {
+          socketPendingSttCount.delete(socket.id);
+        }
       }
     });
   });
@@ -988,6 +1141,8 @@ io.on("connection", (socket) => {
     pendingTranscriptBuffers.delete(socket.id);
     activeSpeechSockets.delete(socket.id);
     socketProcessingQueues.delete(socket.id);
+    socketDeliveryQueues.delete(socket.id);
+    socketPendingSttCount.delete(socket.id);
     lastDeliveredTranscripts.delete(socket.id);
     audioChunkRateLimit.delete(socket.id);
 

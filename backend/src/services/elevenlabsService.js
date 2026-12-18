@@ -8,6 +8,8 @@ dotenv.config();
 
 const TTS_TIMEOUT_MS = 14000;
 const DEFAULT_VOICE_ID = "JBFqnCBsd6RMkjVDRZzb";
+const ELEVENLABS_QUOTA_COOLDOWN_MS = 120000;
+let elevenLabsCooldownUntil = 0;
 
 function withTimeout(promise, ms, label) {
   return new Promise((resolve, reject) => {
@@ -189,7 +191,9 @@ export async function generateElevenLabsVoice(text, targetListeningLanguage) {
   let elevenLabsError = null;
   const apiKey = process.env.ELEVENLABS_API_KEY;
   if (langObj.ttsProvider === "elevenlabs" && langObj.elevenLabsCode && langObj.elevenLabsModel) {
-    if (apiKey && apiKey.trim().length > 5) {
+    if (Date.now() < elevenLabsCooldownUntil) {
+      elevenLabsError = "ElevenLabs quota/auth cooldown active; using Gemini TTS directly";
+    } else if (apiKey && apiKey.trim().length > 5) {
       const elResult = await synthesizeWithElevenLabs({ text, langObj, apiKey });
       if (elResult.audioBase64) {
         return {
@@ -201,7 +205,12 @@ export async function generateElevenLabsVoice(text, targetListeningLanguage) {
         };
       }
       elevenLabsError = elResult.error || `ElevenLabs TTS failed for ${langName}`;
-      console.warn(`[TTS Router] ElevenLabs failed for ${langName} (${langObj.elevenLabsModel}): ${elevenLabsError}`);
+      if (/401|402|quota_exceeded|invalid_api_key/i.test(elevenLabsError)) {
+        elevenLabsCooldownUntil = Date.now() + ELEVENLABS_QUOTA_COOLDOWN_MS;
+        console.warn(`[TTS Router] ElevenLabs quota/auth error for ${langName}; enabling ${ELEVENLABS_QUOTA_COOLDOWN_MS / 1000}s Gemini TTS direct bypass`);
+      } else {
+        console.warn(`[TTS Router] ElevenLabs failed for ${langName} (${langObj.elevenLabsModel}): ${elevenLabsError}`);
+      }
     } else {
       elevenLabsError = "ELEVENLABS_API_KEY is not configured in backend .env";
     }

@@ -11,12 +11,12 @@ class LinguaLiveVadProcessor extends AudioWorkletProcessor {
     this.accBuffer = new Float32Array(this.frameTarget);
     this.accLen = 0;
 
-    this.preRollMaxFrames = 18; // ~360ms pre-speech roll so initial consonants are preserved
-    this.overlapMaxFrames = 15; // ~300ms acoustic overlap across forced continuous splits
-    this.pauseFlushMs = 800; // Wait 800ms of silence before closing a sentence naturally
-    this.minSpeechMs = 420;
-    this.softSplitMs = 4800;
-    this.maxSegmentMs = 6400;
+    this.preRollMaxFrames = 15; // ~300ms pre-speech roll so initial consonants are preserved
+    this.overlapMaxFrames = 14; // ~280ms acoustic overlap across forced continuous splits
+    this.pauseFlushMs = 620; // Natural inter-sentence pause threshold
+    this.minSpeechMs = 380;
+    this.softSplitMs = 3600;
+    this.maxSegmentMs = 5200;
 
     this.noiseFloorRms = 0.005;
     this.preRollFrames = [];
@@ -72,7 +72,7 @@ class LinguaLiveVadProcessor extends AudioWorkletProcessor {
       const totalMs = (this.segmentSamples / sampleRate) * 1000;
       let splitIdx = emitFrames.length;
       if (totalMs >= this.softSplitMs && emitFrames.length > 40) {
-        const searchStart = Math.max(20, Math.floor(emitFrames.length * 0.85));
+        const searchStart = Math.max(20, Math.floor(emitFrames.length * 0.78));
         let minRms = Infinity;
         let bestIdx = emitFrames.length;
         for (let i = searchStart; i < emitFrames.length - 4; i++) {

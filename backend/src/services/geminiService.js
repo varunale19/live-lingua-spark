@@ -5,6 +5,9 @@ dotenv.config();
 
 const DEFAULT_TIMEOUT_MS = 10000;
 const TRANSIENT_STATUS_CODES = new Set([429, 500, 502, 503, 504]);
+const TTS_RATE_LIMIT_COOLDOWN_MS = 15_000;
+const TTS_QUOTA_EXHAUSTED_COOLDOWN_MS = 120_000;
+const ttsModelCooldownUntil = new Map();
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -673,51 +676,70 @@ export async function generateGeminiVoice(text, targetListeningLanguage) {
     };
   }
 
-  const ttsModels = [
+  const now = Date.now();
+  const baseTtsModels = [
     "gemini-3.8-flash-lite-tts",
     "gemini-3.8-flash-tts",
     "gemini-2.5-flash-preview-tts",
     "gemini-3.1-flash-tts-preview",
   ];
+  const ttsModels = [
+    ...baseTtsModels.filter((m) => (ttsModelCooldownUntil.get(m) || 0) <= now),
+    ...baseTtsModels.filter((m) => (ttsModelCooldownUntil.get(m) || 0) > now),
+  ];
 
-  let lastError = null;
-  for (const model of ttsModels) {
-    const body = {
-      contents: [
-        {
-          parts: [
-            {
-              text: text.trim(),
-            },
-          ],
-        },
-      ],
-      generationConfig: {
-        responseModalities: ["AUDIO"],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: {
-              voiceName: "Kore",
-            },
+  const requestBody = {
+    contents: [
+      {
+        parts: [
+          {
+            text: text.trim(),
+          },
+        ],
+      },
+    ],
+    generationConfig: {
+      responseModalities: ["AUDIO"],
+      speechConfig: {
+        voiceConfig: {
+          prebuiltVoiceConfig: {
+            voiceName: "Kore",
           },
         },
       },
-    };
+    },
+  };
 
-    const { response, error } = await fetchWithRetry(
+  let lastError = null;
+  let hadRateLimit = false;
+  const nonDailyExhausted = [];
+
+  const tryTtsModel = async (model) => {
+    const { response, status, error } = await fetchWithRetry(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey.trim()}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify(requestBody),
       },
-      { timeoutMs: 18000, maxRetries: 1 }
+      { timeoutMs: 18000, maxRetries: 0 }
     );
 
     if (!response) {
+      if (status === 429) {
+        hadRateLimit = true;
+        const isHardExhausted = /limit:\s*0|PerDay|per\s*day/i.test(error || "");
+        ttsModelCooldownUntil.set(
+          model,
+          Date.now() + (isHardExhausted ? TTS_QUOTA_EXHAUSTED_COOLDOWN_MS : TTS_RATE_LIMIT_COOLDOWN_MS)
+        );
+        if (!isHardExhausted) {
+          nonDailyExhausted.push(model);
+        }
+      }
       lastError = `${model}: ${error}`;
       console.warn(`[Gemini TTS] ${lastError}`);
-      continue;
+      return null;
     }
 
     try {
@@ -727,6 +749,7 @@ export async function generateGeminiVoice(text, targetListeningLanguage) {
       const inline = audioPart?.inlineData || audioPart?.inline_data;
 
       if (inline?.data) {
+        ttsModelCooldownUntil.delete(model);
         const rawMime = (inline.mimeType || inline.mime_type || "audio/L16;codec=pcm;rate=24000").trim();
         const rawBuf = Buffer.from(inline.data, "base64");
 
@@ -757,6 +780,21 @@ export async function generateGeminiVoice(text, targetListeningLanguage) {
       lastError = `${model}: no audio data returned (${langObj.name})`;
     } catch (err) {
       lastError = `${model}: parse error (${err?.message || err})`;
+    }
+    return null;
+  };
+
+  for (const model of ttsModels) {
+    const result = await tryTtsModel(model);
+    if (result) return result;
+  }
+
+  // If transient RPM 429s occurred on non-daily-exhausted models, pause briefly and retry them once.
+  if (hadRateLimit && nonDailyExhausted.length > 0) {
+    await sleep(1400);
+    for (const model of [...new Set(nonDailyExhausted)]) {
+      const result = await tryTtsModel(model);
+      if (result) return result;
     }
   }
 
